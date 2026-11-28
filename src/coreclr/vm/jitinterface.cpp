@@ -90,9 +90,23 @@ GARY_IMPL(VMHELPDEF, hlpDynamicFuncTable, DYNAMIC_CORINFO_HELP_COUNT);
 Volatile<int64_t> g_cbILJitted = 0;
 Volatile<int64_t> g_cMethodsJitted = 0;
 Volatile<int64_t> g_c100nsTicksInJit = 0;
+#ifdef TARGET_SWITCH2
+JitThreadStats *Switch2GetJitThreadStats()
+{
+    void** slot = switch2_coreclr_tls_slot(SWITCH2_CORECLR_TLS_JIT_THREAD_STATS);
+    JitThreadStats *stats = (JitThreadStats*)*slot;
+    if (stats == NULL)
+    {
+        stats = (JitThreadStats*)calloc(1, sizeof(*stats));
+        *slot = stats;
+    }
+    return stats;
+}
+#else
 thread_local int64_t t_cbILJittedForThread = 0;
 thread_local int64_t t_cMethodsJittedForThread = 0;
 thread_local int64_t t_c100nsTicksInJitForThread = 0;
+#endif
 
 // This prevents tearing of 64 bit values on 32 bit systems
 static inline

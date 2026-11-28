@@ -41,13 +41,37 @@ mono_core_lookup_paths_free (MonoCoreLookupPaths *dl)
 	g_free (dl);
 }
 
+static char **
+split_lookup_paths (const char *paths)
+{
+#ifdef HOST_SWITCH2
+	char *normalized = g_strdup (paths);
+	const char *devices [] = { "romfs:/", "sdmc:/" };
+	for (guint i = 0; i < G_N_ELEMENTS (devices); i++) {
+		char marker [16];
+		snprintf (marker, sizeof (marker), ":%s", devices [i]);
+		char *cursor = normalized;
+		char *match;
+		while ((match = strstr (cursor, marker)) != NULL) {
+			*match = '\n';
+			cursor = match + 1;
+		}
+	}
+	char **parts = g_strsplit (normalized, "\n", 0);
+	g_free (normalized);
+	return parts;
+#else
+	return g_strsplit (paths, G_SEARCHPATH_SEPARATOR_S, 0);
+#endif
+}
+
 static gboolean
 parse_trusted_platform_assemblies (const char *assemblies_paths)
 {
 	// From
 	// https://learn.microsoft.com/dotnet/core/tutorials/netcore-hosting#step-3---prepare-runtime-properties
 	// this is ';' separated on Windows and ':' separated elsewhere.
-	char **parts = g_strsplit (assemblies_paths, G_SEARCHPATH_SEPARATOR_S, 0);
+	char **parts = split_lookup_paths (assemblies_paths);
 	int asm_count = 0;
 	for (char **p = parts; *p != NULL && **p != '\0'; p++) {
 #if 0
@@ -76,7 +100,7 @@ parse_trusted_platform_assemblies (const char *assemblies_paths)
 static MonoCoreLookupPaths *
 parse_lookup_paths (const char *search_path)
 {
-	char **parts = g_strsplit (search_path, G_SEARCHPATH_SEPARATOR_S, 0);
+	char **parts = split_lookup_paths (search_path);
 	int dir_count = 0;
 	for (char **p = parts; *p != NULL && **p != '\0'; p++) {
 #if 0
@@ -333,8 +357,9 @@ monovm_create_delegate (const char *assemblyName, const char *typeName, const ch
 	int result;
 	/* monovm_create_delegate may be called instead of monovm_execute_assembly.  Initialize the
 	 * runtime if it isn't already. */
-	if (!mono_get_root_domain())
+	if (!mono_get_root_domain()) {
 		mini_init (assemblyName);
+	}
 	MONO_ENTER_GC_UNSAFE;
 	result = monovm_create_delegate_impl (assemblyName, typeName, methodName, delegate);
 	MONO_EXIT_GC_UNSAFE;

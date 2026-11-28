@@ -21,7 +21,7 @@
 
 // All ICU headers need to be included here so that all function prototypes are
 // available before the function pointers are declared below.
-#if defined(APPLE_HYBRID_GLOBALIZATION)
+#if defined(APPLE_HYBRID_GLOBALIZATION) || defined(TARGET_SWITCH2)
 #include <unicode/uchar.h>
 #include <unicode/uidna.h>
 #include <unicode/utypes.h>

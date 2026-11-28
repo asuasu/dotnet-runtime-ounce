@@ -514,4 +514,8 @@ else(CLR_CMAKE_HOST_UNIX)
     )
 endif(CLR_CMAKE_HOST_UNIX)
 
+if(CLR_CMAKE_TARGET_SWITCH2)
+    list(APPEND LIBUNWIND_SOURCES_BASE os-linux.c aarch64/Los-linux.c)
+endif()
+
 addprefix(LIBUNWIND_SOURCES "${CMAKE_CURRENT_LIST_DIR}/libunwind/src" "${LIBUNWIND_SOURCES_BASE}")

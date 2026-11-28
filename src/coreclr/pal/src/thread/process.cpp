@@ -2504,7 +2504,11 @@ PROCCreateCrashDumpIfEnabled(int signal, siginfo_t* siginfo, bool serialize)
                     argv.push_back("--code");
                     argv.push_back(signalCodeArg);
                 }
+#ifdef __SWITCH2__
+                signalErrnoArg = PROCFormatInt(0);
+#else
                 signalErrnoArg = PROCFormatInt(siginfo->si_errno);
+#endif
                 if (signalErrnoArg != nullptr)
                 {
                     argv.push_back("--errno");

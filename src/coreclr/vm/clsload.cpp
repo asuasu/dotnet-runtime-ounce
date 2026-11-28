@@ -3067,7 +3067,19 @@ TypeHandle ClassLoader::LoadTypeHandleForTypeKeyNoLock(const TypeKey *pTypeKey,
 //
 class PendingTypeLoadHolder
 {
+#ifdef TARGET_SWITCH2
+    static PendingTypeLoadHolder **GetThreadCurrent();
+#else
     static thread_local PendingTypeLoadHolder * t_pCurrent;
+#endif
+    static PendingTypeLoadHolder *&Current()
+    {
+#ifdef TARGET_SWITCH2
+        return *GetThreadCurrent();
+#else
+        return t_pCurrent;
+#endif
+    }
     PendingTypeLoadTable::Entry * m_pEntry;
     PendingTypeLoadHolder * m_pPrevious;
 
@@ -3078,23 +3090,23 @@ public:
 
         m_pEntry = pEntry;
 
-        m_pPrevious = t_pCurrent;
-        t_pCurrent = this;
+        m_pPrevious = Current();
+        Current() = this;
     }
 
     ~PendingTypeLoadHolder()
     {
         LIMITED_METHOD_CONTRACT;
 
-        _ASSERTE(t_pCurrent == this);
-        t_pCurrent = m_pPrevious;
+        _ASSERTE(Current() == this);
+        Current() = m_pPrevious;
     }
 
     static bool CheckForDeadLockOnCurrentThread(PendingTypeLoadTable::Entry * pEntry)
     {
         LIMITED_METHOD_CONTRACT;
 
-        PendingTypeLoadHolder * pCurrent = t_pCurrent;
+        PendingTypeLoadHolder * pCurrent = Current();
 
         while (pCurrent != NULL)
         {
@@ -3108,7 +3120,14 @@ public:
     }
 };
 
+#ifdef TARGET_SWITCH2
+PendingTypeLoadHolder **PendingTypeLoadHolder::GetThreadCurrent()
+{
+    return (PendingTypeLoadHolder**)switch2_coreclr_tls_slot(SWITCH2_CORECLR_TLS_PENDING_TYPE_LOAD);
+}
+#else
 thread_local PendingTypeLoadHolder * PendingTypeLoadHolder::t_pCurrent = NULL;
+#endif
 
 //---------------------------------------------------------------------------------------
 //

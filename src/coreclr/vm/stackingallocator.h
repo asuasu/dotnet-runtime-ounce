@@ -255,7 +255,19 @@ class StackingAllocatorHolder
     // is started using a CheckPointHolder and GetCheckpoint, and this region can then be used for allocations
     // from that point onwards, and then all memory is reclaimed when the static scope for the
     // checkpoint is exited by the running thread.
+#ifdef TARGET_SWITCH2
+    static StackingAllocator** GetThreadCurrent();
+#else
     static thread_local StackingAllocator* t_currentStackingAllocator;
+#endif
+    static StackingAllocator*& Current()
+    {
+#ifdef TARGET_SWITCH2
+        return *GetThreadCurrent();
+#else
+        return t_currentStackingAllocator;
+#endif
+    }
     StackingAllocator *m_pStackingAllocator;
     void* m_checkpointMarker;
     bool m_owner;

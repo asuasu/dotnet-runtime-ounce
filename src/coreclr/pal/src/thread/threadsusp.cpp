@@ -73,6 +73,10 @@ CThreadSuspensionInfo::InternalSuspendNewThreadFromData(
     pThread->suspensionInfo.SetSelfSusp(TRUE);
     ReleaseSuspensionLock(pThread);
 
+#if defined(__SWITCH2__)
+    pThread->SetStartStatus(TRUE);
+    pThread->WaitForStartupResume();
+#else
     int pipe_descs[2];
     int pipeRv =
 #if HAVE_PIPE2
@@ -113,6 +117,7 @@ CThreadSuspensionInfo::InternalSuspendNewThreadFromData(
         // If we did read successfully but the byte didn't match WAKEUPCODE, we treat it as a failure.
         palError = ERROR_INTERNAL_ERROR;
     }
+#endif // __SWITCH2__
 
     if (palError == NO_ERROR)
     {
@@ -121,9 +126,11 @@ CThreadSuspensionInfo::InternalSuspendNewThreadFromData(
         ReleaseSuspensionLock(pThread);
     }
 
+#ifndef __SWITCH2__
     // Close the pipes regardless of whether we were successful.
     close(pipe_descs[0]);
     close(pipe_descs[1]);
+#endif // !__SWITCH2__
 
     return palError;
 }
@@ -316,8 +323,17 @@ CThreadSuspensionInfo::InternalResumeThreadFromData(
     }
     else
     {
+#if defined(__SWITCH2__)
+        if (!pthrTarget->SignalStartupResume())
+        {
+            *pdwSuspendCount = 0;
+            palError = ERROR_BAD_COMMAND;
+        }
+        ReleaseSuspensionLocks(pthrResumer, pthrTarget);
+#else
         *pdwSuspendCount = 0;
         palError = ERROR_BAD_COMMAND;
+#endif // __SWITCH2__
     }
 
 InternalResumeThreadFromDataExit:

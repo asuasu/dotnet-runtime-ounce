@@ -1385,6 +1385,14 @@ DWORD CONTEXTGetExceptionCodeForSignal(const siginfo_t *siginfo,
     // Got unknown signal number siginfo->si_signo with code siginfo->si_code;
     return EXCEPTION_ILLEGAL_INSTRUCTION;
 }
+#elif defined(__SWITCH2__)
+DWORD CONTEXTGetExceptionCodeForSignal(const siginfo_t *siginfo,
+                                       const native_context_t *context)
+{
+    (void)siginfo;
+    (void)context;
+    return EXCEPTION_ILLEGAL_INSTRUCTION;
+}
 #else   // ILL_ILLOPC
 DWORD CONTEXTGetExceptionCodeForSignal(const siginfo_t *siginfo,
                                        const native_context_t *context)

@@ -176,7 +176,14 @@ PAL_ThrowExceptionFromContext(CONTEXT* context, PAL_SEHException* ex)
     // We need to make a copy of the exception off stack, since the "ex" is located in one of the stack
     // frames that will become obsolete by the ThrowExceptionFromContextInternal and the ThrowExceptionHelper
     // could overwrite the "ex" object by stack e.g. when allocating the low level exception object for "throw".
+#ifdef __SWITCH2__
+    void** slot = switch2_coreclr_tls_slot(SWITCH2_CORECLR_TLS_PAL_EXCEPTION_STORAGE);
+    if (*slot == nullptr)
+        *slot = calloc(1, sizeof(PAL_SEHException));
+    BYTE* threadLocalExceptionStorage = (BYTE*)*slot;
+#else
     static __thread BYTE threadLocalExceptionStorage[sizeof(PAL_SEHException)];
+#endif
     ThrowExceptionFromContextInternal(context, new (threadLocalExceptionStorage) PAL_SEHException(std::move(*ex)));
 }
 
@@ -305,7 +312,7 @@ PAL_ERROR SEHEnable(CPalThread *pthrCurrent)
 {
 #if HAVE_MACH_EXCEPTIONS
     return pthrCurrent->EnableMachExceptions();
-#elif defined(__linux__) || defined(__FreeBSD__) || defined(__NetBSD__) || defined(__sun)
+#elif defined(__linux__) || defined(__FreeBSD__) || defined(__NetBSD__) || defined(__sun) || defined(__SWITCH2__)
     return NO_ERROR;
 #else// HAVE_MACH_EXCEPTIONS
 #error not yet implemented
@@ -330,7 +337,7 @@ PAL_ERROR SEHDisable(CPalThread *pthrCurrent)
 {
 #if HAVE_MACH_EXCEPTIONS
     return pthrCurrent->DisableMachExceptions();
-#elif defined(__linux__) || defined(__FreeBSD__) || defined(__NetBSD__) || defined(__sun)
+#elif defined(__linux__) || defined(__FreeBSD__) || defined(__NetBSD__) || defined(__sun) || defined(__SWITCH2__)
     return NO_ERROR;
 #else // HAVE_MACH_EXCEPTIONS
 #error not yet implemented
@@ -373,6 +380,14 @@ bool CatchHardwareExceptionHolder::IsEnabled()
 
 --*/
 
+#ifdef __SWITCH2__
+extern "C"
+NativeExceptionHolderBase **
+PAL_GetNativeExceptionHolderHead()
+{
+    return (NativeExceptionHolderBase**)switch2_coreclr_tls_slot(SWITCH2_CORECLR_TLS_NATIVE_EXCEPTION_HOLDER);
+}
+#else
 #if defined(__GNUC__)
 static __thread
 #else // __GNUC__
@@ -386,11 +401,16 @@ PAL_GetNativeExceptionHolderHead()
 {
     return &t_nativeExceptionHolderHead;
 }
+#endif
 
 NativeExceptionHolderBase *
 NativeExceptionHolderBase::FindNextHolder(NativeExceptionHolderBase *currentHolder, PVOID stackLowAddress, PVOID stackHighAddress)
 {
+#ifdef __SWITCH2__
+    NativeExceptionHolderBase *holder = (currentHolder == nullptr) ? *PAL_GetNativeExceptionHolderHead() : currentHolder->m_next;
+#else
     NativeExceptionHolderBase *holder = (currentHolder == nullptr) ? t_nativeExceptionHolderHead : currentHolder->m_next;
+#endif
 
     while (holder != nullptr)
     {

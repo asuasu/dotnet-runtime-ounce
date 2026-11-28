@@ -45,7 +45,9 @@ SET_DEFAULT_DEBUG_CHANNEL(EXCEPT); // some headers have code with asserts, so do
 
 #include <string.h>
 #include <sys/ucontext.h>
+#ifndef __SWITCH2__
 #include <sys/utsname.h>
+#endif
 #include <unistd.h>
 #include <sys/mman.h>
 
@@ -64,6 +66,10 @@ SET_DEFAULT_DEBUG_CHANNEL(EXCEPT); // some headers have code with asserts, so do
 #endif
 
 using namespace CorUnix;
+
+#ifdef __SWITCH2__
+#define sa_sigaction sa_handler
+#endif
 
 /* local type definitions *****************************************************/
 
@@ -442,7 +448,11 @@ static void invoke_previous_action(struct sigaction* action, int code, siginfo_t
     {
         // Directly call the previous handler.
         _ASSERTE(action->sa_sigaction != NULL);
+#ifdef __SWITCH2__
+        ((SIGFUNC)action->sa_handler)(code, siginfo, context);
+#else
         action->sa_sigaction(code, siginfo, context);
+#endif
     }
     else
     {
@@ -852,7 +862,12 @@ Parameters :
 static void inject_activation_handler(int code, siginfo_t *siginfo, void *context)
 {
     // Only accept activations from the current process
-    if (g_activationFunction != NULL && (siginfo->si_pid == getpid()
+    if (g_activationFunction != NULL && (
+#ifdef __SWITCH2__
+        true
+#else
+        siginfo->si_pid == getpid()
+#endif
 #ifdef HOST_OSX
     // On OSX si_pid is sometimes 0. It was confirmed by Apple to be expected, as the si_pid is tracked at the process level. So when multiple
     // signals are in flight in the same process at the same time, it may be overwritten / zeroed.
@@ -897,7 +912,11 @@ static void inject_activation_handler(int code, siginfo_t *siginfo, void *contex
         if (g_previous_activation.sa_flags & SA_SIGINFO)
         {
             _ASSERTE(g_previous_activation.sa_sigaction != NULL);
+#ifdef __SWITCH2__
+            ((SIGFUNC)g_previous_activation.sa_handler)(code, siginfo, context);
+#else
             g_previous_activation.sa_sigaction(code, siginfo, context);
+#endif
         }
         else
         {
@@ -1115,7 +1134,11 @@ void handle_signal(int signal_id, SIGFUNC sigfunc, struct sigaction *previousAct
 
     newAction.sa_flags = SA_RESTART | additionalFlags;
     newAction.sa_handler = NULL;
+#ifdef __SWITCH2__
+    newAction.sa_handler = (void (*)(int))sigfunc;
+#else
     newAction.sa_sigaction = sigfunc;
+#endif
     newAction.sa_flags |= SA_SIGINFO;
     sigemptyset(&newAction.sa_mask);
 

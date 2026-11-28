@@ -238,6 +238,8 @@ public:
     // Reserve the specified amount of virtual address space for executable mapping.
     void* Reserve(size_t size);
 
+    void* ReserveData(size_t size);
+
     // Reserve the specified amount of virtual address space for executable mapping.
     // The reserved range must be within the loAddress and hiAddress. If it is not
     // possible to reserve memory in such range, the method returns NULL.
@@ -256,6 +258,8 @@ public:
     // Release the executable memory block starting at the passed in address that was allocated
     // by one of the ReserveXXX methods.
     void Release(void* pRX);
+
+    void ReleaseData(void* pData);
 
     // Map the specified block of executable memory as RW
     void* MapRW(void* pRX, size_t size, CacheableMapping cacheMapping);

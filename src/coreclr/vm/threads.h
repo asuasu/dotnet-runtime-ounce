@@ -196,7 +196,7 @@ struct TailCallArgBuffer
 #define DISABLE_THREADSUSPEND
 #endif
 
-#if defined(FEATURE_HIJACK) && (defined(TARGET_UNIX) || defined(FEATURE_SPECIAL_USER_MODE_APC))
+#if defined(FEATURE_HIJACK) && (defined(TARGET_UNIX) || defined(FEATURE_SPECIAL_USER_MODE_APC)) && !defined(TARGET_SWITCH2)
 #define FEATURE_THREAD_ACTIVATION
 #endif
 
@@ -456,7 +456,12 @@ __declspec(selectany)
 #else
 extern
 #endif
+#ifdef TARGET_SWITCH2
+RuntimeThreadLocals* Switch2GetRuntimeThreadLocals();
+#define t_runtime_thread_locals (*Switch2GetRuntimeThreadLocals())
+#else
 thread_local RuntimeThreadLocals t_runtime_thread_locals;
+#endif
 
 typedef DPTR(struct RuntimeThreadLocals) PTR_RuntimeThreadLocals;
 typedef DPTR(struct gc_alloc_context) PTR_gc_alloc_context;
@@ -5378,7 +5383,12 @@ if (g_pConfig->GetGCStressLevel() && g_pConfig->FastGCStressLevel() > 1) {   \
 
 #ifdef _DEBUG_IMPL
 
+#ifdef TARGET_SWITCH2
+int *Switch2GetForbidGCLoaderUseCount();
+#define t_ForbidGCLoaderUseCount (*Switch2GetForbidGCLoaderUseCount())
+#else
 extern thread_local int t_ForbidGCLoaderUseCount;
+#endif
 
 // Holder for incrementing the ForbidGCLoaderUse counter.
 class GCForbidLoaderUseHolder
@@ -5681,7 +5691,12 @@ BOOL IsIPInWriteBarrierCodeCopy(PCODE controlPc);
 PCODE AdjustWriteBarrierIP(PCODE controlPc);
 
 #if !defined(DACCESS_COMPILE)
+#ifdef TARGET_SWITCH2
+Thread** Switch2GetStackWalkerWalkingThread();
+#define t_pStackWalkerWalkingThread (*Switch2GetStackWalkerWalkingThread())
+#else
 extern thread_local Thread* t_pStackWalkerWalkingThread;
+#endif
 #define SET_THREAD_TYPE_STACKWALKER(pThread)    t_pStackWalkerWalkingThread = pThread
 #define CLEAR_THREAD_TYPE_STACKWALKER()         t_pStackWalkerWalkingThread = NULL
 #else

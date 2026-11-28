@@ -672,7 +672,12 @@ public:
 ClrDebugState *CLRInitDebugState();
 ClrDebugState *GetClrDebugState(BOOL fAlloc = TRUE);
 
+#ifdef TARGET_SWITCH2
+ClrDebugState **Switch2GetClrDebugState();
+#define t_pClrDebugState (*Switch2GetClrDebugState())
+#else
 extern thread_local ClrDebugState* t_pClrDebugState;
+#endif
 
 // This function returns a ClrDebugState if one has been created, but will not create one itself.
 inline ClrDebugState *CheckClrDebugState()

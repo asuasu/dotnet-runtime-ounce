@@ -8,7 +8,9 @@
 #include "clrhost.h"
 #include "ex.h"
 
+#ifndef TARGET_SWITCH2
 thread_local size_t t_ThreadType;
+#endif
 
 CRITSEC_COOKIE ClrCreateCriticalSection(CrstType crstType, CrstFlags flags)
 {

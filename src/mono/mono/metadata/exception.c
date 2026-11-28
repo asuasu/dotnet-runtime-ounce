@@ -145,7 +145,7 @@ create_exception_two_strings (MonoClass *klass, MonoStringHandle a1, MonoStringH
 	HANDLE_FUNCTION_ENTER ();
 
 	MonoMethod *method = NULL;
-	int const count = 1 + !MONO_HANDLE_IS_NULL (a2);
+	int count = 1 + !MONO_HANDLE_IS_NULL (a2);
 	gpointer iter;
 	MonoMethod *m;
 
@@ -168,6 +168,23 @@ create_exception_two_strings (MonoClass *klass, MonoStringHandle a1, MonoStringH
 			continue;
 		method = m;
 		break;
+	}
+	if (!method) {
+		if (count == 2) {
+			count = 1;
+			a1 = a2;
+			iter = NULL;
+			while ((m = mono_class_get_methods (klass, &iter))) {
+				MonoMethodSignature *sig;
+				if (strcmp (".ctor", mono_method_get_name (m)))
+					continue;
+				sig = mono_method_signature_internal (m);
+				if (sig->param_count != 1 || sig->params [0]->type != MONO_TYPE_STRING)
+					continue;
+				method = m;
+				break;
+			}
+		}
 	}
 	g_assert (method);
 

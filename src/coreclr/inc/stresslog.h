@@ -301,7 +301,12 @@ public:
     StressLogHeader* stressLogHeader;       // header to find things in the memory mapped file
 #endif // MEMORY_MAPPED_STRESSLOG
 
+#ifdef TARGET_SWITCH2
+    static ThreadStressLog*& CurrentThreadLog();
+#define t_pCurrentThreadLog CurrentThreadLog()
+#else
     static thread_local ThreadStressLog* t_pCurrentThreadLog;
+#endif
 
 // private:
     static void Enter(CRITSEC_COOKIE dummy = NULL);

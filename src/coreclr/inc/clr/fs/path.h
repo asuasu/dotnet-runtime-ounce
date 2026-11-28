@@ -29,6 +29,18 @@ namespace clr
                 _ASSERTE(wzPath != nullptr);
 
                 // Similar to System.IO.Path.IsRelative()
+#if TARGET_SWITCH2
+                LPCWSTR deviceEnd = wzPath;
+                while ((deviceEnd[0] >= W('a') && deviceEnd[0] <= W('z')) ||
+                       (deviceEnd[0] >= W('A') && deviceEnd[0] <= W('Z')))
+                {
+                    ++deviceEnd;
+                }
+                if (deviceEnd > wzPath && deviceEnd[0] == W(':') && deviceEnd[1] == W('/'))
+                {
+                    return false;
+                }
+#endif
 #if TARGET_UNIX
                 if(wzPath[0] == VOLUME_SEPARATOR_CHAR_W)
                 {

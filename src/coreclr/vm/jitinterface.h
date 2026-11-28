@@ -1132,9 +1132,22 @@ bool __stdcall TrackAllocationsEnabled();
 extern Volatile<int64_t> g_cbILJitted;
 extern Volatile<int64_t> g_cMethodsJitted;
 extern Volatile<int64_t> g_c100nsTicksInJit;
+#ifdef TARGET_SWITCH2
+struct JitThreadStats
+{
+    int64_t cbILJitted;
+    int64_t cMethodsJitted;
+    int64_t c100nsTicksInJit;
+};
+JitThreadStats *Switch2GetJitThreadStats();
+#define t_cbILJittedForThread (Switch2GetJitThreadStats()->cbILJitted)
+#define t_cMethodsJittedForThread (Switch2GetJitThreadStats()->cMethodsJitted)
+#define t_c100nsTicksInJitForThread (Switch2GetJitThreadStats()->c100nsTicksInJit)
+#else
 extern thread_local int64_t t_cbILJittedForThread;
 extern thread_local int64_t t_cMethodsJittedForThread;
 extern thread_local int64_t t_c100nsTicksInJitForThread;
+#endif
 
 FCDECL1(INT64, GetCompiledILBytes, FC_BOOL_ARG currentThread);
 FCDECL1(INT64, GetCompiledMethodCount, FC_BOOL_ARG currentThread);

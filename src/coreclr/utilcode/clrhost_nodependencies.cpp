@@ -14,7 +14,9 @@
 
 #if defined(_DEBUG_IMPL) && defined(ENABLE_CONTRACTS_IMPL)
 
+#ifndef TARGET_SWITCH2
 thread_local ClrDebugState* t_pClrDebugState;
+#endif
 
 // Fls callback to deallocate ClrDebugState when our FLS block goes away.
 void FreeClrDebugState(LPVOID pTlsData)
@@ -33,6 +35,39 @@ void FreeClrDebugState(LPVOID pTlsData)
         HeapFree(GetProcessHeap(), 0, pClrDebugState);
     }
 }
+
+#ifdef TARGET_SWITCH2
+#include <pthread.h>
+static pthread_key_t g_clrDebugStateKey;
+static pthread_once_t g_clrDebugStateKeyOnce = PTHREAD_ONCE_INIT;
+
+static void DestroyClrDebugStateSlot(void *slot)
+{
+    ClrDebugState **state = (ClrDebugState**)slot;
+    if (state != NULL)
+    {
+        FreeClrDebugState(*state);
+        free(state);
+    }
+}
+
+static void MakeClrDebugStateKey()
+{
+    pthread_key_create(&g_clrDebugStateKey, DestroyClrDebugStateSlot);
+}
+
+ClrDebugState **Switch2GetClrDebugState()
+{
+    pthread_once(&g_clrDebugStateKeyOnce, MakeClrDebugStateKey);
+    ClrDebugState **state = (ClrDebugState**)pthread_getspecific(g_clrDebugStateKey);
+    if (state == NULL)
+    {
+        state = (ClrDebugState**)calloc(1, sizeof(*state));
+        pthread_setspecific(g_clrDebugStateKey, state);
+    }
+    return state;
+}
+#endif
 
 //=============================================================================================
 // Used to initialize the per-thread ClrDebugState. This is called once per thread (with

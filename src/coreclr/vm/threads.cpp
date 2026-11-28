@@ -58,7 +58,31 @@ TailCallTls::TailCallTls()
 {
 }
 
-#ifndef _MSC_VER
+#if defined(__SWITCH2__)
+RuntimeThreadLocals* Switch2GetRuntimeThreadLocals()
+{
+    void** slot = switch2_coreclr_tls_slot(SWITCH2_CORECLR_TLS_RUNTIME_THREAD_LOCALS);
+    RuntimeThreadLocals* locals = (RuntimeThreadLocals*)*slot;
+    if (locals == NULL)
+    {
+        locals = (RuntimeThreadLocals*)calloc(1, sizeof(*locals));
+        *slot = locals;
+    }
+    return locals;
+}
+
+ThreadLocalData* Switch2GetThreadStatics()
+{
+    void** slot = switch2_coreclr_tls_slot(SWITCH2_CORECLR_TLS_THREAD_STATICS);
+    ThreadLocalData* data = (ThreadLocalData*)*slot;
+    if (data == NULL)
+    {
+        data = (ThreadLocalData*)calloc(1, sizeof(*data));
+        *slot = data;
+    }
+    return data;
+}
+#elif !defined(_MSC_VER)
 thread_local RuntimeThreadLocals t_runtime_thread_locals;
 #endif
 
@@ -103,7 +127,21 @@ TailCallArgBuffer* TailCallTls::AllocArgBuffer(int size, void* gcDesc)
 }
 
 #if defined (_DEBUG_IMPL) || defined(_PREFAST_)
+#ifdef TARGET_SWITCH2
+int *Switch2GetForbidGCLoaderUseCount()
+{
+    void** slot = switch2_coreclr_tls_slot(SWITCH2_CORECLR_TLS_FORBID_GC_LOADER_USE_COUNT);
+    int *count = (int*)*slot;
+    if (count == NULL)
+    {
+        count = (int*)calloc(1, sizeof(*count));
+        *slot = count;
+    }
+    return count;
+}
+#else
 thread_local int t_ForbidGCLoaderUseCount;
+#endif
 #endif
 
 uint64_t Thread::dead_threads_non_alloc_bytes = 0;
@@ -136,7 +174,21 @@ CrstStatic g_DeadlockAwareCrst;
 // such calls may execute arbitrary code unrelated to the actual stack walking, and
 // may never return, in the case of exception stackwalk callbacks.
 //
+#ifdef TARGET_SWITCH2
+Thread** Switch2GetStackWalkerWalkingThread()
+{
+    void** slot = switch2_coreclr_tls_slot(SWITCH2_CORECLR_TLS_STACK_WALKER_THREAD);
+    Thread** thread = (Thread**)*slot;
+    if (thread == NULL)
+    {
+        thread = (Thread**)calloc(1, sizeof(*thread));
+        *slot = thread;
+    }
+    return thread;
+}
+#else
 thread_local Thread* t_pStackWalkerWalkingThread;
+#endif
 
 #if defined(_DEBUG)
 BOOL MatchThreadHandleToOsId ( HANDLE h, DWORD osId )
@@ -343,7 +395,19 @@ bool Thread::DetectHandleILStubsForDebugger()
     return false;
 }
 
-#ifndef _MSC_VER
+#if defined(__SWITCH2__)
+EXTERN_C ThreadLocalInfo* Switch2GetCurrentThreadInfo()
+{
+    void** slot = switch2_coreclr_tls_slot(SWITCH2_CORECLR_TLS_CURRENT_THREAD_INFO);
+    ThreadLocalInfo* info = (ThreadLocalInfo*)*slot;
+    if (info == NULL)
+    {
+        info = (ThreadLocalInfo*)calloc(1, sizeof(*info));
+        *slot = info;
+    }
+    return info;
+}
+#elif !defined(_MSC_VER)
 __thread ThreadLocalInfo gCurrentThreadInfo;
 #endif
 
@@ -2141,7 +2205,6 @@ BOOL Thread::CreateNewOSThread(SIZE_T sizeToCommitOrReserve, LPTHREAD_START_ROUT
     // as we are starting up.
     if (!AllocHandles())
     {
-        // OS is out of handles/memory?
         return FALSE;
     }
 
@@ -2156,9 +2219,9 @@ BOOL Thread::CreateNewOSThread(SIZE_T sizeToCommitOrReserve, LPTHREAD_START_ROUT
                              dwCreationFlags,
                              &ourId);
 
-    if (h == NULL)
+    if (h == NULL) {
         return FALSE;
-
+    }
     _ASSERTE(!m_fPreemptiveGCDisabled);     // leave in preemptive until HasStarted.
 
     SetThreadHandle(h);

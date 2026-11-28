@@ -1575,24 +1575,33 @@ public:
 	static inline EventPipeThreadHolder * getThreadHolder ()
 	{
 		STATIC_CONTRACT_NOTHROW;
-		return g_threadHolderTLS.m_threadHolder;
+		return GetThreadTLS ().m_threadHolder;
 	}
 
 	static inline EventPipeThreadHolder * createThreadHolder ()
 	{
 		STATIC_CONTRACT_NOTHROW;
 
-		if (g_threadHolderTLS.m_threadHolder) {
-			thread_holder_free_func (g_threadHolderTLS.m_threadHolder);
-			g_threadHolderTLS.m_threadHolder = NULL;
+		EventPipeCoreCLRThreadHolderTLS& threadTLS = GetThreadTLS ();
+		if (threadTLS.m_threadHolder) {
+			thread_holder_free_func (threadTLS.m_threadHolder);
+			threadTLS.m_threadHolder = NULL;
 		}
-		g_threadHolderTLS.m_threadHolder = thread_holder_alloc_func ();
-		return g_threadHolderTLS.m_threadHolder;
+		threadTLS.m_threadHolder = thread_holder_alloc_func ();
+		return threadTLS.m_threadHolder;
 	}
 
 private:
 	EventPipeThreadHolder *m_threadHolder;
+#ifdef TARGET_SWITCH2
+	static EventPipeCoreCLRThreadHolderTLS& GetThreadTLS ();
+#else
+	static EventPipeCoreCLRThreadHolderTLS& GetThreadTLS ()
+	{
+		return g_threadHolderTLS;
+	}
 	static thread_local EventPipeCoreCLRThreadHolderTLS g_threadHolderTLS;
+#endif
 };
 
 static

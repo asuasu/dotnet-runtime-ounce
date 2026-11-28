@@ -390,7 +390,12 @@ void StubPrecode::Init(StubPrecode* pPrecodeRX, MethodDesc* pMD, LoaderAllocator
 {
     WRAPPER_NO_CONTRACT;
 
+#ifdef TARGET_SWITCH2
+    ExecutableWriterHolder<StubPrecodeData> dataWriter(GetData(), sizeof(StubPrecodeData));
+    StubPrecodeData *pStubData = dataWriter.GetRW();
+#else
     StubPrecodeData *pStubData = GetData();
+#endif
 
     if (pLoaderAllocator != NULL)
     {
@@ -517,13 +522,22 @@ void FixupPrecode::Init(FixupPrecode* pPrecodeRX, MethodDesc* pMD, LoaderAllocat
 
     _ASSERTE(pPrecodeRX == this);
 
+#ifdef TARGET_SWITCH2
+    {
+        ExecutableWriterHolder<FixupPrecodeData> dataWriter(GetData(), sizeof(FixupPrecodeData));
+        FixupPrecodeData *pData = dataWriter.GetRW();
+        pData->MethodDesc = pMD;
+        pData->Target = (PCODE)pPrecodeRX + FixupPrecode::FixupCodeOffset;
+        pData->PrecodeFixupThunk = GetPreStubEntryPoint();
+    }
+#else
     FixupPrecodeData *pData = GetData();
     pData->MethodDesc = pMD;
-
-    _ASSERTE(GetMethodDesc() == (TADDR)pMD);
-
     pData->Target = (PCODE)pPrecodeRX + FixupPrecode::FixupCodeOffset;
     pData->PrecodeFixupThunk = GetPreStubEntryPoint();
+#endif
+
+    _ASSERTE(GetMethodDesc() == (TADDR)pMD);
 }
 
 #if defined(TARGET_ARM64) && defined(TARGET_UNIX)

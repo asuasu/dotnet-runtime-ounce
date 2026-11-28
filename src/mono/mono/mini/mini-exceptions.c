@@ -1708,6 +1708,9 @@ remove_wrappers_from_trace (GList **trace_ips_p)
 static void
 setup_stack_trace (MonoException *mono_ex, GSList **dynamic_methods, GList *trace_ips, gboolean remove_wrappers)
 {
+#ifdef HOST_SWITCH2
+	return;
+#endif
 	if (mono_ex) {
 		GList *trace_ips_copy = g_list_copy (trace_ips);
 		if (remove_wrappers)

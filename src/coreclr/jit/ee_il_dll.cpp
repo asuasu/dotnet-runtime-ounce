@@ -197,16 +197,26 @@ DLLEXPORT ICorJitCompiler* getJit()
 // If you are using it more broadly in retail code, you would need to understand the
 // performance implications of accessing TLS.
 
+#ifndef TARGET_SWITCH2
 thread_local void* gJitTls = nullptr;
+#endif
 
 static void* GetJitTls()
 {
+#ifdef TARGET_SWITCH2
+    return *switch2_coreclr_tls_slot(SWITCH2_CORECLR_TLS_JIT);
+#else
     return gJitTls;
+#endif
 }
 
 void SetJitTls(void* value)
 {
+#ifdef TARGET_SWITCH2
+    *switch2_coreclr_tls_slot(SWITCH2_CORECLR_TLS_JIT) = value;
+#else
     gJitTls = value;
+#endif
 }
 
 #if defined(DEBUG)

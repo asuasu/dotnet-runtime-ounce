@@ -619,7 +619,11 @@ typedef DPTR(GSCookie) PTR_GSCookie;
 // volatile is so that accesses to it do not get optimized away because of the const
 //
 
+#ifdef TARGET_SWITCH2
+extern "C" RAW_KEYWORD(volatile) GSCookie s_gsCookie;
+#else
 extern "C" RAW_KEYWORD(volatile) READONLY_ATTR const GSCookie s_gsCookie;
+#endif
 
 inline
 GSCookie * GetProcessGSCookiePtr() { return  const_cast<GSCookie *>(&s_gsCookie); }

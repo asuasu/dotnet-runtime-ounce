@@ -1433,6 +1433,19 @@ ves_icall_System_Threading_Monitor_Monitor_Enter (MonoObjectHandle obj, MonoErro
 	mono_monitor_enter_internal (MONO_HANDLE_RAW (obj));
 }
 
+void
+ves_icall_System_Threading_Monitor_Exit (MonoObjectHandle obj, MonoError* error)
+{
+	mono_monitor_exit_internal (MONO_HANDLE_RAW (obj));
+}
+
+void
+ves_icall_System_Threading_Monitor_ReliableEnter (MonoObjectHandle obj, MonoBoolean *lockTaken, MonoError* error)
+{
+	mono_monitor_enter_internal (MONO_HANDLE_RAW (obj));
+	*lockTaken = TRUE;
+}
+
 gint64
 ves_icall_System_Threading_Monitor_Monitor_get_lock_contention_count (void)
 {

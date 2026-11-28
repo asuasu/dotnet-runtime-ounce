@@ -42,7 +42,13 @@ static bool (*_mem_validate_func) (unw_word_t, size_t);
 #pragma weak pthread_once
 
 
-#ifdef HAVE_PIPE2
+#if defined(__SWITCH2__)
+static void
+_do_pipe2 (int pipefd[2])
+{
+  int result UNUSED = pipe2 (pipefd, O_CLOEXEC | O_NONBLOCK);
+}
+#elif defined(HAVE_PIPE2)
 static void
 _do_pipe2 (int pipefd[2])
 {
@@ -94,6 +100,9 @@ _write_validate (unw_word_t addr)
   do
     {
       char buf;
+#if defined(__SWITCH2__)
+      errno = 0;
+#endif
       bytes = read (_mem_validate_pipe[0], &buf, 1);
     }
   while ( errno == EINTR );
@@ -104,6 +113,10 @@ _write_validate (unw_word_t addr)
     }
   do
     {
+#if defined(__SWITCH2__)
+      /* A successful call leaves errno alone; a stale EINTR would loop forever. */
+      errno = 0;
+#endif
 #ifdef HAVE_SYS_SYSCALL_H
       /* use syscall insteadof write() so that ASAN does not complain */
       ret = syscall (SYS_write, _mem_validate_pipe[1], addr, 1);

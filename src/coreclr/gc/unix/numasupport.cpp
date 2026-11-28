@@ -10,7 +10,9 @@
 #include <dirent.h>
 #include <string.h>
 #include <limits.h>
+#ifndef TARGET_SWITCH2
 #include <sys/syscall.h>
+#endif
 #include <minipal/utils.h>
 
 // The highest NUMA node available

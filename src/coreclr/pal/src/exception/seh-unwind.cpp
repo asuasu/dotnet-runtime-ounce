@@ -506,7 +506,7 @@ void UnwindContextToWinContext(unw_cursor_t *cursor, CONTEXT *winContext)
 
 static void GetContextPointer(unw_cursor_t *cursor, unw_context_t *unwContext, int reg, SIZE_T **contextPointer)
 {
-#if defined(HAVE_UNW_GET_SAVE_LOC)
+#if defined(HAVE_UNW_GET_SAVE_LOC) || defined(TARGET_SWITCH2)
     unw_save_loc_t saveLoc;
     unw_get_save_loc(cursor, reg, &saveLoc);
     if (saveLoc.type == UNW_SLT_MEMORY)

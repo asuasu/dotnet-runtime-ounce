@@ -65,6 +65,14 @@ static inline char* minipal_getexepath(void)
     }
 
     return strdup(path);
+#elif defined(__SWITCH2__)
+    const char* path = getenv("DOTNET_HOST_PATH");
+    if (!path || !path[0])
+    {
+        errno = EINVAL;
+        return NULL;
+    }
+    return strdup(path);
 #elif defined(TARGET_WASM)
     // This is a packaging convention that our tooling should enforce.
     return strdup("/managed");

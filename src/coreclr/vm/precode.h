@@ -158,7 +158,12 @@ struct StubPrecode
         }
         CONTRACTL_END;
 
+#ifdef TARGET_SWITCH2
+        ExecutableWriterHolder<StubPrecodeData> dataWriter(GetData(), sizeof(StubPrecodeData));
+        StubPrecodeData *pData = dataWriter.GetRW();
+#else
         StubPrecodeData *pData = GetData();
+#endif
         InterlockedExchangeT<PCODE>(&pData->Target, GetPreStubEntryPoint());
     }
 
@@ -171,7 +176,12 @@ struct StubPrecode
         }
         CONTRACTL_END;
 
+#ifdef TARGET_SWITCH2
+        ExecutableWriterHolder<StubPrecodeData> dataWriter(GetData(), sizeof(StubPrecodeData));
+        StubPrecodeData *pData = dataWriter.GetRW();
+#else
         StubPrecodeData *pData = GetData();
+#endif
         return InterlockedCompareExchangeT<PCODE>(&pData->Target, (PCODE)target, (PCODE)expected) == expected;
   }
 
@@ -302,7 +312,12 @@ struct FixupPrecode
         PCODE target = (PCODE)this + FixupCodeOffset;
 
         _ASSERTE(IS_ALIGNED(&GetData()->Target, sizeof(SIZE_T)));
+#ifdef TARGET_SWITCH2
+        ExecutableWriterHolder<FixupPrecodeData> dataWriter(GetData(), sizeof(FixupPrecodeData));
+        InterlockedExchangeT<PCODE>(&dataWriter.GetRW()->Target, target);
+#else
         InterlockedExchangeT<PCODE>(&GetData()->Target, target);
+#endif
     }
 
     BOOL SetTargetInterlocked(TADDR target, TADDR expected)
@@ -326,7 +341,12 @@ struct FixupPrecode
         }
 
         _ASSERTE(IS_ALIGNED(&GetData()->Target, sizeof(SIZE_T)));
+#ifdef TARGET_SWITCH2
+        ExecutableWriterHolder<FixupPrecodeData> dataWriter(GetData(), sizeof(FixupPrecodeData));
+        return InterlockedCompareExchangeT<PCODE>(&dataWriter.GetRW()->Target, (PCODE)target, (PCODE)oldTarget) == (PCODE)oldTarget;
+#else
         return InterlockedCompareExchangeT<PCODE>(&GetData()->Target, (PCODE)target, (PCODE)oldTarget) == (PCODE)oldTarget;
+#endif
     }
 #endif
 

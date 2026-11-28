@@ -89,7 +89,12 @@ typedef DPTR(ThreadLocalData) PTR_ThreadLocalData;
 #ifdef _MSC_VER
 extern __declspec(selectany) __declspec(thread)  ThreadLocalData t_ThreadStatics;
 #else
+#ifdef TARGET_SWITCH2
+ThreadLocalData* Switch2GetThreadStatics();
+#define t_ThreadStatics (*Switch2GetThreadStatics())
+#else
 extern __thread ThreadLocalData t_ThreadStatics;
+#endif
 #endif // _MSC_VER
 #endif // DACCESS_COMPILE
 

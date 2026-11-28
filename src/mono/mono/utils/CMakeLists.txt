@@ -215,6 +215,10 @@ else()
   message(FATAL_ERROR "")
 endif()
 
+if(HOST_SWITCH2)
+    list(APPEND utils_common_sources ${SWITCH2_COMPAT_DIR}/compat.c)
+endif()
+
 set(utils_sources "${utils_platform_sources};${utils_arch_sources};${utils_common_sources}")
 
 set(utils_sources

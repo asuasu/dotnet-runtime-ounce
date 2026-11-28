@@ -100,7 +100,12 @@ DWORD ClrResumeThread(HANDLE hThread);
 
 DWORD GetClrModulePathName(SString& buffer);
 
+#ifdef TARGET_SWITCH2
+int *Switch2GetCantAllocCount();
+#define t_CantAllocCount (*Switch2GetCantAllocCount())
+#else
 extern thread_local int t_CantAllocCount;
+#endif
 
 inline void IncCantAllocCount()
 {

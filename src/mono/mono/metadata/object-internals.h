@@ -2027,6 +2027,14 @@ ICALL_EXPORT
 void
 mono_monitor_exit_internal (MonoObject *obj);
 
+ICALL_EXPORT
+void
+ves_icall_System_Threading_Monitor_Exit (MonoObjectHandle obj, MonoError *error);
+
+ICALL_EXPORT
+void
+ves_icall_System_Threading_Monitor_ReliableEnter (MonoObjectHandle obj, MonoBoolean *lockTaken, MonoError *error);
+
 MONO_PROFILER_API unsigned mono_object_get_size_internal (MonoObject *o);
 
 MONO_PROFILER_API MonoDomain* mono_vtable_domain_internal (MonoVTable *vtable);

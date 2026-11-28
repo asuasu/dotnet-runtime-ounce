@@ -38,6 +38,9 @@ static const off_t MaxDoubleMappedSize = UINT_MAX;
 
 bool VMToOSInterface::CreateDoubleMemoryMapper(void** pHandle, size_t *pMaxExecutableCodeSize)
 {
+#ifdef TARGET_SWITCH2
+    return false;
+#endif
     if (minipal_detect_rosetta())
     {
         // Rosetta doesn't support double mapping correctly
@@ -54,8 +57,10 @@ bool VMToOSInterface::CreateDoubleMemoryMapper(void** pHandle, size_t *pMaxExecu
     name[sizeof(name) - 1] = '\0';
     shm_unlink(name);
     int fd = shm_open(name, O_RDWR | O_CREAT | O_EXCL | O_NOFOLLOW, 0600);
-#else // TARGET_FREEBSD
+#elif !defined(TARGET_SWITCH2)
     int fd = memfd_create("doublemapper", MFD_CLOEXEC);
+#else
+    int fd = -1;
 #endif // TARGET_FREEBSD
 
     if (fd == -1)

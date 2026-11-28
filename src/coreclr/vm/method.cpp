@@ -3144,6 +3144,166 @@ void MethodDesc::SetCodeEntryPoint(PCODE entryPoint)
     }
 }
 
+#ifdef __SWITCH2__
+// Switch2Compat redirects a few managed methods by changing their entry point and later
+// restores some of them. The restore must go back to the method's compiled code: the
+// address GetMultiCallableAddrOfCode() returns for a versionable method is its precode or
+// funcptr stub, and making that stub its own target loops forever on the next call.
+static const int switch2_redirect_capacity = 16;
+static void *switch2_redirect_sources[switch2_redirect_capacity];
+static PCODE switch2_redirect_original_code[switch2_redirect_capacity];
+static bool switch2_redirect_startup_gate[switch2_redirect_capacity];
+static LONG switch2_redirect_lock_word = 0;
+
+// Uncontended in practice (only Switch2Compat on the main thread). A contended caller
+// sleeps instead of spinning so a lower-priority holder can run.
+static void Switch2RedirectLock()
+{
+    while (InterlockedCompareExchange(&switch2_redirect_lock_word, 1, 0) != 0)
+        ClrSleepEx(1, FALSE);
+}
+
+static void Switch2RedirectUnlock()
+{
+    InterlockedExchange(&switch2_redirect_lock_word, 0);
+}
+
+static void Switch2SetEntryPoint(MethodDesc *method, PCODE entryPoint)
+{
+    // Backpatching vtable and funcptr slots requires the backpatch tracker lock, as the
+    // prestub takes it for the same update.
+    MethodDescBackpatchInfoTracker::ConditionalLockHolder slotBackpatchLockHolder(
+        method->MayHaveEntryPointSlotsToBackpatch());
+    method->SetCodeEntryPoint(entryPoint);
+}
+
+static void Switch2RestoreEntryPoint(MethodDesc *method, PCODE originalCode)
+{
+    if (originalCode != (PCODE)NULL)
+    {
+        Switch2SetEntryPoint(method, originalCode);
+        return;
+    }
+    // No compiled code was recorded: send callers back through the prestub, which finds
+    // or compiles the method's own code.
+    if (method->IsVersionable())
+    {
+        MethodDescBackpatchInfoTracker::ConditionalLockHolder slotBackpatchLockHolder(
+            method->MayHaveEntryPointSlotsToBackpatch());
+        method->ResetCodeEntryPoint();
+    }
+}
+
+static int Switch2RedirectLocked(MethodDesc *sourceMethod, MethodDesc *targetMethod)
+{
+    if (sourceMethod == targetMethod)
+    {
+        for (int i = 0; i < switch2_redirect_capacity; i++)
+        {
+            if (switch2_redirect_sources[i] == sourceMethod)
+            {
+                Switch2RestoreEntryPoint(sourceMethod, switch2_redirect_original_code[i]);
+                switch2_redirect_sources[i] = nullptr;
+                switch2_redirect_original_code[i] = 0;
+                switch2_redirect_startup_gate[i] = false;
+                return 1;
+            }
+        }
+        return 0;
+    }
+    PCODE targetCode = targetMethod->GetMultiCallableAddrOfCode();
+    if (!targetCode)
+        return 0;
+    for (int i = 0; i < switch2_redirect_capacity; i++)
+    {
+        if (switch2_redirect_sources[i] == sourceMethod)
+        {
+            Switch2SetEntryPoint(sourceMethod, targetCode);
+            return 1;
+        }
+    }
+    for (int i = 0; i < switch2_redirect_capacity; i++)
+    {
+        if (!switch2_redirect_sources[i])
+        {
+            // The caller prepares the source method first, so its compiled code exists.
+            PCODE originalCode = sourceMethod->GetNativeCode();
+            switch2_redirect_sources[i] = sourceMethod;
+            switch2_redirect_original_code[i] = originalCode;
+            switch2_redirect_startup_gate[i] = false;
+            Switch2SetEntryPoint(sourceMethod, targetCode);
+            return 1;
+        }
+    }
+    return 0;
+}
+
+extern "C" int switch2_redirect_managed_method(void *source, void *target)
+{
+    MethodDesc *sourceMethod = static_cast<MethodDesc *>(source);
+    MethodDesc *targetMethod = static_cast<MethodDesc *>(target);
+    if (!sourceMethod || !targetMethod)
+        return 0;
+    int result = 0;
+    Switch2RedirectLock();
+    EX_TRY
+    {
+        result = Switch2RedirectLocked(sourceMethod, targetMethod);
+    }
+    EX_CATCH
+    {
+        result = 0;
+    }
+    EX_END_CATCH(SwallowAllExceptions);
+    Switch2RedirectUnlock();
+    return result;
+}
+
+extern "C" int switch2_mark_startup_gate(void *source)
+{
+    int result = 0;
+    Switch2RedirectLock();
+    for (int i = 0; i < switch2_redirect_capacity; i++)
+    {
+        if (switch2_redirect_sources[i] == source)
+        {
+            switch2_redirect_startup_gate[i] = true;
+            result = 1;
+            break;
+        }
+    }
+    Switch2RedirectUnlock();
+    return result;
+}
+
+extern "C" int switch2_complete_startup_gate()
+{
+    int restored = 0;
+    Switch2RedirectLock();
+    EX_TRY
+    {
+        for (int i = 0; i < switch2_redirect_capacity; i++)
+        {
+            if (switch2_redirect_startup_gate[i])
+            {
+                MethodDesc *sourceMethod = static_cast<MethodDesc *>(switch2_redirect_sources[i]);
+                Switch2RestoreEntryPoint(sourceMethod, switch2_redirect_original_code[i]);
+                switch2_redirect_sources[i] = nullptr;
+                switch2_redirect_original_code[i] = 0;
+                switch2_redirect_startup_gate[i] = false;
+                restored++;
+            }
+        }
+    }
+    EX_CATCH
+    {
+    }
+    EX_END_CATCH(SwallowAllExceptions);
+    Switch2RedirectUnlock();
+    return restored;
+}
+#endif
+
 void MethodDesc::ResetCodeEntryPoint()
 {
     WRAPPER_NO_CONTRACT;

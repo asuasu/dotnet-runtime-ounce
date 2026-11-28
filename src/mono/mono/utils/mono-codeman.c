@@ -29,6 +29,17 @@ static void* mono_code_manager_heap;
 #include <mono/utils/mono-os-mutex.h>
 #include <mono/utils/mono-tls.h>
 
+#ifdef HOST_SWITCH2
+#include <kaihen.h>
+
+typedef struct Switch2JitBlock Switch2JitBlock;
+struct Switch2JitBlock {
+	Jit jit;
+	Switch2JitBlock *next;
+};
+static Switch2JitBlock *switch2_jit_blocks;
+#endif
+
 static uintptr_t code_memory_used = 0;
 static size_t dynamic_code_alloc_count;
 static size_t dynamic_code_bytes_count;
@@ -106,6 +117,72 @@ static mono_mutex_t valloc_mutex;
 static GHashTable *valloc_freelists;
 static MonoNativeTlsKey write_level_tls_id;
 
+#ifdef HOST_SWITCH2
+static Switch2JitBlock*
+switch2_jit_block_for_address (const void *address)
+{
+	const guint8 *ptr = address;
+	for (Switch2JitBlock *block = switch2_jit_blocks; block; block = block->next) {
+		const guint8 *rw = jitGetRwAddr (&block->jit);
+		if (ptr >= rw && ptr < rw + block->jit.size)
+			return block;
+	}
+	return NULL;
+}
+
+static void*
+switch2_jit_alloc (guint32 size)
+{
+	Switch2JitBlock *block = g_new0 (Switch2JitBlock, 1);
+	if (R_FAILED (jitCreate (&block->jit, size))) {
+		g_free (block);
+		return NULL;
+	}
+	block->next = switch2_jit_blocks;
+	switch2_jit_blocks = block;
+	return jitGetRwAddr (&block->jit);
+}
+
+static void
+switch2_jit_free (void *address)
+{
+	Switch2JitBlock **link = &switch2_jit_blocks;
+	while (*link) {
+		Switch2JitBlock *block = *link;
+		if (jitGetRwAddr (&block->jit) == address) {
+			*link = block->next;
+			jitClose (&block->jit);
+			g_free (block);
+			return;
+		}
+		link = &block->next;
+	}
+}
+
+guint8*
+mono_code_manager_publish_code (guint8 *code, guint32 code_size)
+{
+	Switch2JitBlock *block = switch2_jit_block_for_address (code);
+	if (!block)
+		return code;
+	g_assert (code_size <= block->jit.size);
+	Result rc = jitTransitionToWritable (&block->jit);
+	g_assert (R_SUCCEEDED (rc));
+	rc = jitTransitionToExecutable (&block->jit);
+	g_assert (R_SUCCEEDED (rc));
+	return (guint8 *)jitGetRxAddr (&block->jit) + (code - (guint8 *)jitGetRwAddr (&block->jit));
+}
+
+guint8*
+mono_code_manager_get_executable_address (guint8 *code)
+{
+	Switch2JitBlock *block = switch2_jit_block_for_address (code);
+	if (!block)
+		return code;
+	return (guint8 *)jitGetRxAddr (&block->jit) + (code - (guint8 *)jitGetRwAddr (&block->jit));
+}
+#endif
+
 static void*
 codechunk_valloc (void *preferred, guint32 size, gboolean no_exec)
 {
@@ -135,9 +212,19 @@ codechunk_valloc (void *preferred, guint32 size, gboolean no_exec)
 			prot = MONO_PROT_RWX | ARCH_MAP_FLAGS;
 		else
 			prot = MONO_PROT_RW | ARCH_MAP_FLAGS;
+#ifdef HOST_SWITCH2
+		if (!no_exec) {
+			ptr = switch2_jit_alloc (size);
+		} else {
+			ptr = mono_valloc (preferred, size, prot, MONO_MEM_ACCOUNT_CODE);
+			if (!ptr && preferred)
+				ptr = mono_valloc (NULL, size, prot, MONO_MEM_ACCOUNT_CODE);
+		}
+#else
 		ptr = mono_valloc (preferred, size, prot, MONO_MEM_ACCOUNT_CODE);
 		if (!ptr && preferred)
 			ptr = mono_valloc (NULL, size, prot, MONO_MEM_ACCOUNT_CODE);
+#endif
 	}
 	mono_os_mutex_unlock (&valloc_mutex);
 	return ptr;
@@ -154,7 +241,15 @@ codechunk_vfree (void *ptr, guint32 size)
 		freelist = g_slist_prepend (freelist, ptr);
 		g_hash_table_insert (valloc_freelists, GUINT_TO_POINTER (size), freelist);
 	} else {
+#ifdef HOST_SWITCH2
+		Switch2JitBlock *block = switch2_jit_block_for_address (ptr);
+		if (block)
+			switch2_jit_free (ptr);
+		else
+			mono_vfree (ptr, size, MONO_MEM_ACCOUNT_CODE);
+#else
 		mono_vfree (ptr, size, MONO_MEM_ACCOUNT_CODE);
+#endif
 	}
 	mono_os_mutex_unlock (&valloc_mutex);
 }
@@ -173,7 +268,14 @@ codechunk_cleanup (void)
 		GSList *l;
 
 		for (l = freelist; l; l = l->next) {
+#ifdef HOST_SWITCH2
+			if (switch2_jit_block_for_address (l->data))
+				switch2_jit_free (l->data);
+			else
+				mono_vfree (l->data, GPOINTER_TO_UINT (key), MONO_MEM_ACCOUNT_CODE);
+#else
 			mono_vfree (l->data, GPOINTER_TO_UINT (key), MONO_MEM_ACCOUNT_CODE);
+#endif
 		}
 		g_slist_free (freelist);
 	}
@@ -226,7 +328,9 @@ static
 int
 mono_codeman_allocation_type (MonoCodeManager const *cman)
 {
-#ifdef FORCE_MALLOC
+#ifdef HOST_SWITCH2
+	return CODE_FLAG_MMAP;
+#elif defined(FORCE_MALLOC)
 	return CODE_FLAG_MALLOC;
 #else
 	return cman->dynamic ? CODE_FLAG_MALLOC : CODE_FLAG_MMAP;

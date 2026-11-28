@@ -10,6 +10,21 @@
 
 #ifdef FEATURE_PGO
 
+#ifdef TARGET_SWITCH2
+static bool* Switch2GetPgoResolvingTypeOrMethod()
+{
+    void** slot = switch2_coreclr_tls_slot(SWITCH2_CORECLR_TLS_PGO_RESOLVING_TYPE_OR_METHOD);
+    bool* resolving = (bool*)*slot;
+    if (resolving == NULL)
+    {
+        resolving = (bool*)calloc(1, sizeof(*resolving));
+        *slot = resolving;
+    }
+    return resolving;
+}
+#define t_resolvingTypeOrMethod (*Switch2GetPgoResolvingTypeOrMethod())
+#endif
+
 // Data structure for holding pgo data
 // Need to be walkable at process shutdown without taking meaningful locks
 //  Need to have an associated MethodDesc for emission
@@ -897,7 +912,9 @@ HRESULT PgoManager::getPgoInstrumentationResultsFromText(MethodDesc* pMD, BYTE**
                         // Resolving types and methods here can invoke managed code where the
                         // JIT may recursively ask for PGO data. We do not support textual PGO
                         // for those cases.
+#ifndef TARGET_SWITCH2
                         static thread_local bool t_resolvingTypeOrMethod;
+#endif
 
                         struct ResolveScope
                         {

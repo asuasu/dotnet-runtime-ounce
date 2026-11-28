@@ -2632,6 +2632,8 @@ PALIMPORT BOOL PALAPI PAL_GetUnwindInfoSize(SIZE_T baseAddress, ULONG64 ehFrameH
 #define PAL_CS_NATIVE_DATA_SIZE 24
 #elif defined(__linux__) && defined(HOST_ARM)
 #define PAL_CS_NATIVE_DATA_SIZE 80
+#elif defined(__SWITCH2__) && defined(HOST_ARM64)
+#define PAL_CS_NATIVE_DATA_SIZE 40
 #elif defined(__linux__) && defined(HOST_ARM64)
 #define PAL_CS_NATIVE_DATA_SIZE 104
 #elif defined(__linux__) && defined(__i386__)

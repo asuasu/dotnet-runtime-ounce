@@ -262,6 +262,9 @@ HRESULT ExecutableAllocator::StaticInitialize(FatalErrorHandler fatalErrorHandle
 
     g_fatalErrorHandler = fatalErrorHandler;
     g_isWXorXEnabled = Configuration::GetKnobBooleanValue(W("System.Runtime.EnableWriteXorExecute"), CLRConfig::EXTERNAL_EnableWriteXorExecute);
+#ifdef TARGET_SWITCH2
+    g_isWXorXEnabled = true;
+#endif
     g_instance = new (nothrow) ExecutableAllocator();
     if (g_instance == NULL)
     {
@@ -297,7 +300,9 @@ bool ExecutableAllocator::Initialize()
     return true;
 }
 
+#ifndef TARGET_SWITCH2
 #define ENABLE_CACHED_MAPPINGS
+#endif
 
 void ExecutableAllocator::RemoveCachedMapping(size_t index)
 {
@@ -341,6 +346,12 @@ size_t ExecutableAllocator::FindOverlappingCachedMapping(BlockRX* pBlock)
             }
         }
     }
+    return 0;
+}
+#else
+size_t ExecutableAllocator::FindOverlappingCachedMapping(BlockRX* pBlock)
+{
+    (void)pBlock;
     return 0;
 }
 #endif
@@ -494,12 +505,43 @@ void* ExecutableAllocator::Commit(void* pStart, size_t size, bool isExecutable)
 
     if (IsDoubleMappingEnabled())
     {
+#ifdef TARGET_SWITCH2
+        if (!isExecutable)
+        {
+            void *jitBase;
+            size_t jitLength;
+            if (switch2_query_jit_mapping(pStart, &jitBase, &jitLength))
+                return pStart;
+            return ClrVirtualAlloc(pStart, size, MEM_COMMIT, PAGE_READWRITE);
+        }
+#endif
         return VMToOSInterface::CommitDoubleMappedMemory(pStart, size, isExecutable);
     }
     else
     {
         return ClrVirtualAlloc(pStart, size, MEM_COMMIT, isExecutable ? PAGE_EXECUTE_READWRITE : PAGE_READWRITE);
     }
+}
+
+void* ExecutableAllocator::ReserveData(size_t size)
+{
+#ifdef TARGET_SWITCH2
+    if (IsDoubleMappingEnabled())
+        return ClrVirtualAlloc(NULL, size, MEM_RESERVE, PAGE_NOACCESS);
+#endif
+    return Reserve(size);
+}
+
+void ExecutableAllocator::ReleaseData(void* pData)
+{
+#ifdef TARGET_SWITCH2
+    if (IsDoubleMappingEnabled())
+    {
+        ClrVirtualFree(pData, 0, MEM_RELEASE);
+        return;
+    }
+#endif
+    Release(pData);
 }
 
 void ExecutableAllocator::Release(void* pRX)
@@ -952,10 +994,38 @@ void ExecutableAllocator::UnmapRW(void* pRW)
     void* unmapAddress = NULL;
     size_t unmapSize;
 
+#ifdef TARGET_SWITCH2
+    // On Switch 2 the RW address is kaiHEN staging, not an alias: the RX copy changes only
+    // when the staged bytes are published. A writer whose range lies in a block another
+    // writer still holds shares that block, and its bytes would stay unpublished until the
+    // other writer finishes, while the caller already treats them as live (for example new
+    // method code reached through a precode published in another block). Publish the
+    // shared block whenever any of its writers finishes. Publishing happens under this lock,
+    // so publishes of the same bytes apply in order.
+    void* sharedBlockRW = NULL;
+    size_t sharedBlockSize = 0;
+    for (BlockRW* pBlockRW = m_pFirstBlockRW; pBlockRW != NULL; pBlockRW = pBlockRW->next)
+    {
+        if (pBlockRW->baseRW <= pRW && (size_t)pRW < ((size_t)pBlockRW->baseRW + pBlockRW->size))
+        {
+            sharedBlockRW = pBlockRW->baseRW;
+            sharedBlockSize = pBlockRW->size;
+            break;
+        }
+    }
+#endif
+
     if (!RemoveRWBlock(pRW, &unmapAddress, &unmapSize))
     {
         g_fatalErrorHandler(COR_E_EXECUTIONENGINE, W("The RW block to unmap was not found"));
     }
+
+#ifdef TARGET_SWITCH2
+    if (!unmapAddress && sharedBlockRW && !VMToOSInterface::ReleaseRWMapping(sharedBlockRW, sharedBlockSize))
+    {
+        g_fatalErrorHandler(COR_E_EXECUTIONENGINE, W("Publishing the shared RW mapping failed"));
+    }
+#endif
 
     if (unmapAddress && !VMToOSInterface::ReleaseRWMapping(unmapAddress, unmapSize))
     {

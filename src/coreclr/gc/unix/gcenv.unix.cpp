@@ -983,7 +983,7 @@ static size_t GetLogicalProcessorCacheSizeFromOS()
         }
     }
 
-#if HAVE_SYSCTLBYNAME
+#if HAVE_SYSCTLBYNAME && !defined(TARGET_SWITCH2)
     if (cacheSize == 0)
     {
         int64_t cacheSizeFromSysctl = 0;

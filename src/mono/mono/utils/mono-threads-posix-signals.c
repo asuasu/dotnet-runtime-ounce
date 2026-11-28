@@ -58,7 +58,11 @@ signal_add_handler (int signo, void (*handler)(int, siginfo_t *, void *), int fl
 	struct sigaction sa;
 	int ret;
 
+#ifdef HOST_SWITCH2
+	sa.sa_handler = (void (*)(int))handler;
+#else
 	sa.sa_sigaction = handler;
+#endif
 	sigfillset (&sa.sa_mask);
 	sa.sa_flags = SA_SIGINFO | flags;
 	ret = sigaction (signo, &sa, NULL);

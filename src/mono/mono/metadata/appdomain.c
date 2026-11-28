@@ -863,6 +863,12 @@ mono_runtime_install_appctx_properties (void)
 	const char *buffer = buffer_start;
 
 	MonoMethod *setup = mono_class_get_method_from_name_checked (mono_class_get_appctx_class (), "Setup", 5, 0, error);
+#ifdef HOST_SWITCH2
+	if (!setup) {
+		mono_error_cleanup (error);
+		return;
+	}
+#endif
 	g_assert (setup);
 
 	// FIXME: TRUSTED_PLATFORM_ASSEMBLIES is very large

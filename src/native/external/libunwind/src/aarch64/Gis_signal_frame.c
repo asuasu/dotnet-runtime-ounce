@@ -26,7 +26,7 @@ WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.  */
 
 #include "unwind_i.h"
 
-#if defined(__linux__)
+#if defined(__linux__) || defined(__SWITCH2__)
 /*
  * The restorer stub will always have the form:
  *
@@ -60,7 +60,7 @@ WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.  */
 int
 unw_is_signal_frame (unw_cursor_t *cursor)
 {
-#if defined(__linux__) || defined(__FreeBSD__) || defined(__QNX__)
+#if defined(__linux__) || defined(__FreeBSD__) || defined(__QNX__) || defined(__SWITCH2__)
   struct cursor *c = (struct cursor *) cursor;
   unw_word_t w0, ip;
   unw_addr_space_t as;

@@ -25,6 +25,9 @@ LoaderAllocator::LoaderAllocator(bool collectible) :
 
     // initialize all members up front to NULL so that short-circuit failure won't cause invalid values
     m_InitialReservedMemForLoaderHeaps = NULL;
+#ifdef TARGET_SWITCH2
+    m_InitialReservedDataMemForLoaderHeaps = NULL;
+#endif
     m_pLowFrequencyHeap = NULL;
     m_pHighFrequencyHeap = NULL;
     m_pStubHeap = NULL;
@@ -1127,19 +1130,42 @@ void LoaderAllocator::Init(BaseDomain *pDomain, BYTE *pExecutableHeapMemory)
 
     dwTotalReserveMemSize = (DWORD) ALIGN_UP(dwTotalReserveMemSize, VIRTUAL_ALLOC_RESERVE_GRANULARITY);
 
+#ifdef TARGET_SWITCH2
+    DWORD dwDataReserveMemSize = dwLowFrequencyHeapReserveSize
+                               + dwHighFrequencyHeapReserveSize
+                               + dwStaticsHeapReserveSize;
+    DWORD dwExecutableReserveMemSize = dwStubHeapReserveSize
+                                     + dwCodeHeapReserveSize
+                                     + dwVSDHeapReserveSize
+                                     + dwExecutableHeapReserveSize;
+    dwDataReserveMemSize = (DWORD) ALIGN_UP(dwDataReserveMemSize, VIRTUAL_ALLOC_RESERVE_GRANULARITY);
+    dwExecutableReserveMemSize = (DWORD) ALIGN_UP(dwExecutableReserveMemSize, VIRTUAL_ALLOC_RESERVE_GRANULARITY);
+    BYTE * initReservedMem = (BYTE*)ExecutableAllocator::Instance()->ReserveData(dwDataReserveMemSize);
+    BYTE * initExecutableMem = (BYTE*)ExecutableAllocator::Instance()->Reserve(dwExecutableReserveMemSize);
+    m_InitialReservedDataMemForLoaderHeaps = initReservedMem;
+    m_InitialReservedMemForLoaderHeaps = initExecutableMem;
+    if (initReservedMem == NULL || initExecutableMem == NULL)
+        COMPlusThrowOM();
+#else
     BYTE * initReservedMem = (BYTE*)ExecutableAllocator::Instance()->Reserve(dwTotalReserveMemSize);
-
     m_InitialReservedMemForLoaderHeaps = initReservedMem;
-
     if (initReservedMem == NULL)
         COMPlusThrowOM();
+#endif
 
     if (IsCollectible())
     {
+#ifdef TARGET_SWITCH2
+        m_pCodeHeapInitialAlloc = initExecutableMem;
+        initExecutableMem += dwCodeHeapReserveSize;
+        m_pVSDHeapInitialAlloc = initExecutableMem;
+        initExecutableMem += dwVSDHeapReserveSize;
+#else
         m_pCodeHeapInitialAlloc = initReservedMem;
         initReservedMem += dwCodeHeapReserveSize;
         m_pVSDHeapInitialAlloc = initReservedMem;
         initReservedMem += dwVSDHeapReserveSize;
+#endif
     }
     else
     {
@@ -1162,14 +1188,23 @@ void LoaderAllocator::Init(BaseDomain *pDomain, BYTE *pExecutableHeapMemory)
     {
         _ASSERTE(!IsCollectible());
 
+#ifdef TARGET_SWITCH2
+        BYTE * executableHeapMemory = initExecutableMem;
+#else
+        BYTE * executableHeapMemory = initReservedMem;
+#endif
         m_pExecutableHeap = new (pExecutableHeapMemory) LoaderHeap(STUB_HEAP_RESERVE_SIZE,
                                                                       STUB_HEAP_COMMIT_SIZE,
-                                                                      initReservedMem,
+                                                                      executableHeapMemory,
                                                                       dwExecutableHeapReserveSize,
                                                                       NULL,
                                                                       UnlockedLoaderHeap::HeapKind::Executable
                                                                       );
+#ifdef TARGET_SWITCH2
+        initExecutableMem += dwExecutableHeapReserveSize;
+#else
         initReservedMem += dwExecutableHeapReserveSize;
+#endif
     }
 
     m_pHighFrequencyHeap = new (&m_HighFreqHeapInstance) LoaderHeap(HIGH_FREQUENCY_HEAP_RESERVE_SIZE,
@@ -1199,14 +1234,23 @@ void LoaderAllocator::Init(BaseDomain *pDomain, BYTE *pExecutableHeapMemory)
         m_pStaticsHeap = m_pHighFrequencyHeap;
     }
 
+#ifdef TARGET_SWITCH2
+    BYTE * stubHeapMemory = initExecutableMem;
+#else
+    BYTE * stubHeapMemory = initReservedMem;
+#endif
     m_pStubHeap = new (&m_StubHeapInstance) LoaderHeap(STUB_HEAP_RESERVE_SIZE,
                                                        STUB_HEAP_COMMIT_SIZE,
-                                                       initReservedMem,
+                                                       stubHeapMemory,
                                                        dwStubHeapReserveSize,
                                                        STUBMANAGER_RANGELIST(StubLinkStubManager),
                                                        UnlockedLoaderHeap::HeapKind::Executable);
 
+#ifdef TARGET_SWITCH2
+    initExecutableMem += dwStubHeapReserveSize;
+#else
     initReservedMem += dwStubHeapReserveSize;
+#endif
 
 #if defined(_DEBUG) && defined(STUBLINKER_GENERATES_UNWIND_INFO)
     m_pStubHeap->m_fPermitStubsWithUnwindInfo = TRUE;
@@ -1443,6 +1487,14 @@ void LoaderAllocator::Terminate()
         delete m_pFuncPtrStubs;
         m_pFuncPtrStubs = NULL;
     }
+
+#ifdef TARGET_SWITCH2
+    if (m_InitialReservedDataMemForLoaderHeaps)
+    {
+        ExecutableAllocator::Instance()->ReleaseData(m_InitialReservedDataMemForLoaderHeaps);
+        m_InitialReservedDataMemForLoaderHeaps = NULL;
+    }
+#endif
 
     // This was the block reserved by BaseDomain::Init for the loaderheaps.
     if (m_InitialReservedMemForLoaderHeaps)

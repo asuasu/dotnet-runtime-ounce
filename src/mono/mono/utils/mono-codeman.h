@@ -45,5 +45,10 @@ void            mono_code_manager_foreach  (MonoCodeManager *cman, MonoCodeManag
 void mono_codeman_enable_write (void);
 void mono_codeman_disable_write (void);
 
+#ifdef HOST_SWITCH2
+guint8 *mono_code_manager_publish_code (guint8 *code, guint32 code_size);
+guint8 *mono_code_manager_get_executable_address (guint8 *code);
+#endif
+
 #endif /* __MONO_CODEMAN_H__ */
 

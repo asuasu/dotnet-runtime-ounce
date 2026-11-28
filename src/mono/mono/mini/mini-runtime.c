@@ -60,6 +60,7 @@
 #include <mono/utils/mono-error-internals.h>
 #include <mono/utils/mono-logger-internals.h>
 #include <mono/utils/mono-mmap.h>
+#include <mono/utils/mono-codeman.h>
 #include <mono/utils/mono-path.h>
 #include <mono/utils/mono-tls.h>
 #include <mono/utils/mono-hwcap.h>
@@ -473,6 +474,9 @@ mono_jump_info_token_new (MonoMemPool *mp, MonoImage *image, guint32 token)
 MonoTrampInfo*
 mono_tramp_info_create (const char *name, guint8 *code, guint32 code_size, MonoJumpInfo *ji, GSList *unwind_ops)
 {
+#ifdef HOST_SWITCH2
+	code = mono_code_manager_get_executable_address (code);
+#endif
 	MonoTrampInfo *info = g_new0 (MonoTrampInfo, 1);
 
 	info->name = g_strdup (name);
@@ -3473,7 +3477,6 @@ mono_jit_runtime_invoke (MonoMethod *method, void *obj, void **params, MonoObjec
 	MonoJitInfo *ji = NULL;
 	gboolean callee_gsharedvt = FALSE;
 	MonoJitMemoryManager *jit_mm;
-
 	if (mono_ee_features.force_use_interpreter) {
 		// FIXME: On wasm, if the callee throws an exception, this will return NULL, and the
 		// exception will be stored inside the interpreter, it won't show up in exc/error.
@@ -4635,6 +4638,11 @@ mini_init (const char *filename)
 	ERROR_DECL (error);
 	MonoDomain *domain;
 
+#ifdef HOST_SWITCH2
+	mono_use_interpreter = TRUE;
+	mono_ee_features.force_use_interpreter = TRUE;
+#endif
+
 	MonoRuntimeCallbacks callbacks;
 
 	static const MonoThreadInfoRuntimeCallbacks ticallbacks = {
@@ -4922,7 +4930,9 @@ mini_init (const char *filename)
 
 	MONO_PROFILER_RAISE (runtime_initialized, ());
 
+#ifndef HOST_SWITCH2
 	mono_runtime_run_startup_hooks ();
+#endif
 
 	MONO_VES_INIT_END ();
 

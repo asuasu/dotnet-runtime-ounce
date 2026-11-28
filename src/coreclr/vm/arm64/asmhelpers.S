@@ -784,7 +784,7 @@ LEAF_END GetThreadVarsAddress, _TEXT
 // ------------------------------------------------------------------
 #endif // TARGET_OSX
 
-#ifndef TARGET_OSX
+#if !defined(TARGET_OSX) && !defined(TARGET_SWITCH2)
 // ------------------------------------------------------------------
 // size_t GetThreadStaticsVariableOffset()
 

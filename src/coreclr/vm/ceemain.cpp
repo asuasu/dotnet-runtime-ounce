@@ -1860,6 +1860,32 @@ struct TlsDestructionMonitor
     }
 };
 
+#ifdef TARGET_SWITCH2
+static void DestroyTlsDestructionMonitor(void* monitor)
+{
+    delete (TlsDestructionMonitor*)monitor;
+}
+
+static struct TlsDestructionMonitorRegistration
+{
+    TlsDestructionMonitorRegistration()
+    {
+        switch2_coreclr_tls_set_destructor(SWITCH2_CORECLR_TLS_DESTRUCTION_MONITOR, DestroyTlsDestructionMonitor);
+    }
+} s_tlsDestructionMonitorRegistration;
+
+void EnsureTlsDestructionMonitor()
+{
+    void** slot = switch2_coreclr_tls_slot(SWITCH2_CORECLR_TLS_DESTRUCTION_MONITOR);
+    TlsDestructionMonitor* monitor = (TlsDestructionMonitor*)*slot;
+    if (monitor == NULL)
+    {
+        monitor = new TlsDestructionMonitor();
+        monitor->Activate();
+        *slot = monitor;
+    }
+}
+#else
 // This thread local object is used to detect thread shutdown. Its destructor
 // is called when a thread is being shut down.
 thread_local TlsDestructionMonitor tls_destructionMonitor;
@@ -1868,6 +1894,7 @@ void EnsureTlsDestructionMonitor()
 {
     tls_destructionMonitor.Activate();
 }
+#endif
 
 #endif
 

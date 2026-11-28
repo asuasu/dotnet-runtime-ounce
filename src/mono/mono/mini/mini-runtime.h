@@ -14,6 +14,7 @@
 
 #include "mini.h"
 #include "ee.h"
+#include <mono/utils/mono-codeman.h>
 
 /*
  * Per-memory manager information maintained by the JIT.
@@ -716,6 +717,17 @@ void mini_register_sigterm_handler (void);
 	mono_codeman_enable_write (); \
 	} while (0)
 
+#ifdef HOST_SWITCH2
+#define MINI_END_CODEGEN(buf,size,type,arg) do { \
+	MONO_DISABLE_WARNING(4127) /* conditional expression is constant */ \
+	mono_codeman_disable_write (); \
+	mono_code_manager_publish_code ((guint8 *)(buf), (guint32)(size)); \
+	mono_arch_flush_icache ((buf), (size)); \
+	if ((int)type != -1) \
+		MONO_PROFILER_RAISE (jit_code_buffer, ((buf), (size), (MonoProfilerCodeBufferType)(type), (arg))); \
+	MONO_RESTORE_WARNING \
+	} while (0)
+#else
 #define MINI_END_CODEGEN(buf,size,type,arg) do { \
 	MONO_DISABLE_WARNING(4127) /* conditional expression is constant */ \
 	mono_codeman_disable_write (); \
@@ -724,6 +736,7 @@ void mini_register_sigterm_handler (void);
 		MONO_PROFILER_RAISE (jit_code_buffer, ((buf), (size), (MonoProfilerCodeBufferType)(type), (arg))); \
 	MONO_RESTORE_WARNING \
 	} while (0)
+#endif
 
 typedef void (*MonoRuntimeInitCallback) (void);
 

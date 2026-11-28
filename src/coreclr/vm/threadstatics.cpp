@@ -799,6 +799,18 @@ void FreeTLSIndicesForLoaderAllocator(LoaderAllocator *pLoaderAllocator)
 
 static void* GetTlsIndexObjectAddress();
 
+#ifdef TARGET_SWITCH2
+extern "C" size_t GetTLSResolverAddress()
+{
+    return 0;
+}
+
+extern "C" size_t GetThreadStaticsVariableOffset()
+{
+    return 0;
+}
+#endif
+
 #if !defined(TARGET_OSX) && defined(TARGET_UNIX) && (defined(TARGET_ARM64) || defined(TARGET_LOONGARCH64))
 extern "C" size_t GetTLSResolverAddress();
 
@@ -909,7 +921,9 @@ bool CanJITOptimizeTLSAccess()
     }
 
     bool optimizeThreadStaticAccess = false;
-#if defined(TARGET_ARM)
+#if defined(TARGET_SWITCH2)
+    return false;
+#elif defined(TARGET_ARM)
     // Optimization is disabled for linux/windows arm
 #elif !defined(TARGET_WINDOWS) && defined(TARGET_X86)
     // Optimization is disabled for linux/x86

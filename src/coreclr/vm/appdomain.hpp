@@ -365,7 +365,19 @@ typedef FileLoadLock::Holder FileLoadLockHolder;
 
 class LoadLevelLimiter final
 {
+#ifdef TARGET_SWITCH2
+    static LoadLevelLimiter** GetThreadCurrent();
+#else
     static thread_local LoadLevelLimiter* t_currentLoadLevelLimiter;
+#endif
+    static LoadLevelLimiter*& Current()
+    {
+#ifdef TARGET_SWITCH2
+        return *GetThreadCurrent();
+#else
+        return t_currentLoadLevelLimiter;
+#endif
+    }
     FileLoadLevel m_currentLevel;
     LoadLevelLimiter* m_previousLimit;
     bool m_bActive;
@@ -383,10 +395,10 @@ public:
     void Activate()
     {
         WRAPPER_NO_CONTRACT;
-        m_previousLimit = t_currentLoadLevelLimiter;
+        m_previousLimit = Current();
         if (m_previousLimit)
             m_currentLevel = m_previousLimit->GetLoadLevel();
-        t_currentLoadLevelLimiter = this;
+        Current() = this;
         m_bActive = true;
     }
 
@@ -395,7 +407,7 @@ public:
         WRAPPER_NO_CONTRACT;
         if (m_bActive)
         {
-            t_currentLoadLevelLimiter = m_previousLimit;
+            Current() = m_previousLimit;
             m_bActive = false;
         }
     }
@@ -430,7 +442,7 @@ public:
     static LoadLevelLimiter* GetCurrent()
     {
         LIMITED_METHOD_CONTRACT;
-        return t_currentLoadLevelLimiter;
+        return Current();
     }
 };
 

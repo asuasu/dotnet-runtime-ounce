@@ -1,5 +1,9 @@
 project(System.Net.Security.Native C)
 
+if(CLR_CMAKE_TARGET_SWITCH2)
+    return()
+endif()
+
 add_compile_options(-Wno-incompatible-pointer-types-discards-qualifiers)
 
 include(${CMAKE_CURRENT_LIST_DIR}/extra_libs.cmake)

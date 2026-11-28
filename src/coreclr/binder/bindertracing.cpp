@@ -117,7 +117,18 @@ bool BinderTracing::IsEnabled()
 
 namespace BinderTracing
 {
+#ifdef TARGET_SWITCH2
+    static bool& GetAssemblyLoadStartInProgress()
+    {
+        void** slot = switch2_coreclr_tls_slot(SWITCH2_CORECLR_TLS_BINDER_TRACE_IN_PROGRESS);
+        if (*slot == NULL)
+            *slot = calloc(1, sizeof(bool));
+        return *(bool*)*slot;
+    }
+#define t_AssemblyLoadStartInProgress GetAssemblyLoadStartInProgress()
+#else
     static thread_local bool t_AssemblyLoadStartInProgress = false;
+#endif
 
     AssemblyBindOperation::AssemblyBindOperation(AssemblySpec *assemblySpec, const WCHAR* assemblyPath)
         : m_bindRequest { assemblySpec, SString{ SString::Empty() }, SString{ assemblyPath } }

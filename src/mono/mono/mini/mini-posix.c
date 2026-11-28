@@ -249,7 +249,7 @@ MONO_SIG_HANDLER_FUNC (static, sigabrt_signal_handler)
 	}
 }
 
-#if (defined (USE_POSIX_BACKEND) && defined (SIGRTMIN)) || defined (SIGPROF)
+#if !defined(TARGET_SWITCH2) && ((defined (USE_POSIX_BACKEND) && defined (SIGRTMIN)) || defined (SIGPROF))
 #define HAVE_PROFILER_SIGNAL
 #endif
 

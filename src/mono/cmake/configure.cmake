@@ -289,4 +289,7 @@ elseif(HOST_WASI)
   set(HAVE_GETHOSTBYNAME2 0)
   set(HAVE_EXECVP 0)
   set(HAVE_MMAP 1)
+elseif(HOST_SWITCH2)
+  # newlib exposes the GNU strerror_r variant when _GNU_SOURCE is enabled.
+  set(HAVE_GNU_STRERROR_R 1)
 endif()

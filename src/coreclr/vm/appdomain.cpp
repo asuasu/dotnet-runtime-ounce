@@ -2469,7 +2469,14 @@ void AppDomain::LoadDomainAssembly(DomainAssembly *pFile,
 
 #ifndef DACCESS_COMPILE
 
+#ifdef TARGET_SWITCH2
+LoadLevelLimiter** LoadLevelLimiter::GetThreadCurrent()
+{
+    return (LoadLevelLimiter**)switch2_coreclr_tls_slot(SWITCH2_CORECLR_TLS_LOAD_LEVEL_LIMITER);
+}
+#else
 thread_local LoadLevelLimiter* LoadLevelLimiter::t_currentLoadLevelLimiter = nullptr;
+#endif
 
 namespace
 {

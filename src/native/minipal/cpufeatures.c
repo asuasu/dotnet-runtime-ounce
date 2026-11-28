@@ -355,7 +355,7 @@ int minipal_getcpufeatures(void)
 
 #else // !HAVE_AUXV_HWCAP_H
 
-#if HAVE_SYSCTLBYNAME
+#if HAVE_SYSCTLBYNAME && !defined(__SWITCH2__)
     int64_t valueFromSysctl = 0;
     size_t sz = sizeof(valueFromSysctl);
 

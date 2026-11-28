@@ -26,7 +26,10 @@
 EXTERN_C UINT32 _tls_index;
 #endif
 
-#ifdef _MSC_VER
+#ifdef __SWITCH2__
+EXTERN_C ThreadLocalInfo* Switch2GetCurrentThreadInfo();
+#define gCurrentThreadInfo (*Switch2GetCurrentThreadInfo())
+#elif defined(_MSC_VER)
 __declspec(selectany) __declspec(thread) ThreadLocalInfo gCurrentThreadInfo;
 #else
 EXTERN_C __thread ThreadLocalInfo gCurrentThreadInfo;

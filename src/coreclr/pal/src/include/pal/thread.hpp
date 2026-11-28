@@ -24,7 +24,9 @@ Abstract:
 #include "cs.hpp"
 
 #include <pthread.h>
+#ifndef __SWITCH2__
 #include <sys/syscall.h>
+#endif
 #if HAVE_MACH_EXCEPTIONS
 #include <mach/mach.h>
 #endif // HAVE_MACH_EXCEPTIONS
@@ -283,6 +285,9 @@ namespace CorUnix
         bool m_fStartItemsInitialized;
         bool m_fStartStatus;
         bool m_fStartStatusSet;
+#ifdef __SWITCH2__
+        bool m_fStartupResumeSignaled;
+#endif
 
         // Base address of the stack of this thread
         void* m_stackBase;
@@ -342,6 +347,9 @@ namespace CorUnix
             m_fStartItemsInitialized(FALSE),
             m_fStartStatus(FALSE),
             m_fStartStatusSet(FALSE),
+#ifdef __SWITCH2__
+            m_fStartupResumeSignaled(FALSE),
+#endif
             m_stackBase(NULL),
             m_stackLimit(NULL),
             m_alternateStack(NULL)
@@ -382,6 +390,11 @@ namespace CorUnix
         WaitForStartStatus(
             void
             );
+
+#ifdef __SWITCH2__
+        void WaitForStartupResume(void);
+        bool SignalStartupResume(void);
+#endif
 
         void
         Lock(
@@ -745,7 +758,11 @@ Abstract:
 
 --*/
 #if defined(__linux__)
+#ifdef __SWITCH2__
+#define PlatformGetCurrentThreadId() (SIZE_T)switch2_get_native_thread_id()
+#else
 #define PlatformGetCurrentThreadId() (SIZE_T)syscall(SYS_gettid)
+#endif
 #elif defined(__APPLE__)
 inline SIZE_T PlatformGetCurrentThreadId() {
     uint64_t tid;
@@ -763,10 +780,14 @@ inline SIZE_T PlatformGetCurrentThreadId() {
 #endif
 
 inline SIZE_T THREADSilentGetCurrentThreadId() {
+#ifdef __SWITCH2__
+    return PlatformGetCurrentThreadId();
+#else
     static __thread SIZE_T tid;
     if (!tid)
         tid = PlatformGetCurrentThreadId();
     return tid;
+#endif
 }
 
 #endif // _PAL_THREAD_HPP_

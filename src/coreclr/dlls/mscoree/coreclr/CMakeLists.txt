@@ -106,6 +106,7 @@ set(CORECLR_LIBRARIES
     utilcode
     v3binder
     System.Globalization.Native-Static
+    System.IO.Compression.Native-Static
     interop
     coreclrminipal
     gc_pal

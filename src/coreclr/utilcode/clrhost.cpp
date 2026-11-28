@@ -55,7 +55,21 @@ void* GetCurrentModuleBase()
 #endif // HOST_WINDOWS
 }
 
+#ifdef TARGET_SWITCH2
+int *Switch2GetCantAllocCount()
+{
+    void** slot = switch2_coreclr_tls_slot(SWITCH2_CORECLR_TLS_CANT_ALLOC_COUNT);
+    int *count = (int*)*slot;
+    if (count == NULL)
+    {
+        count = (int*)calloc(1, sizeof(*count));
+        *slot = count;
+    }
+    return count;
+}
+#else
 thread_local int t_CantAllocCount;
+#endif
 
 DWORD GetClrModulePathName(SString& buffer)
 {

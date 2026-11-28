@@ -1,7 +1,6 @@
 // Licensed to the .NET Foundation under one or more agreements.
 // The .NET Foundation licenses this file to you under the MIT license.
 // StackingAllocator.cpp -
-//
 
 //
 // Non-thread safe allocator designed for allocations with the following
@@ -427,14 +426,21 @@ void * __cdecl operator new[](size_t n, StackingAllocator * alloc, const std::no
     return alloc->UnsafeAllocNoThrow((unsigned)n);
 }
 
+#ifdef TARGET_SWITCH2
+StackingAllocator** StackingAllocatorHolder::GetThreadCurrent()
+{
+    return (StackingAllocator**)switch2_coreclr_tls_slot(SWITCH2_CORECLR_TLS_STACKING_ALLOCATOR);
+}
+#else
 thread_local StackingAllocator* StackingAllocatorHolder::t_currentStackingAllocator = nullptr;
+#endif
 
 StackingAllocatorHolder::~StackingAllocatorHolder()
 {
     m_pStackingAllocator->Collapse(m_checkpointMarker);
     if (m_owner)
     {
-        t_currentStackingAllocator = NULL;
+        Current() = NULL;
         m_pStackingAllocator->~StackingAllocator();
     }
 }
@@ -445,15 +451,15 @@ StackingAllocatorHolder::StackingAllocatorHolder(StackingAllocator *pStackingAll
     m_owner(owner)
 {
     _ASSERTE(pStackingAllocator != nullptr);
-    _ASSERTE((t_currentStackingAllocator == nullptr) == m_owner);
+    _ASSERTE((Current() == nullptr) == m_owner);
     if (m_owner)
     {
-        t_currentStackingAllocator = pStackingAllocator;
+        Current() = pStackingAllocator;
     }
 }
 
 
 StackingAllocator* StackingAllocatorHolder::GetCurrentThreadStackingAllocator()
 {
-    return t_currentStackingAllocator;
+    return Current();
 }

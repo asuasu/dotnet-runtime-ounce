@@ -32,7 +32,9 @@ SET_DEFAULT_DEBUG_CHANNEL(FILE); // some headers have code with asserts, so do t
 #include <sys/types.h>
 #include <sys/stat.h>
 #include <sys/param.h>
+#ifndef __SWITCH2__
 #include <sys/mount.h>
+#endif
 #include <errno.h>
 #include <limits.h>
 #include <fcntl.h>
@@ -284,6 +286,15 @@ PAL_ERROR
 CorUnix::InternalCanonicalizeRealPath(LPCSTR lpUnixPath, PathCharString& lpBuffer)
 {
     PAL_ERROR palError = NO_ERROR;
+
+#ifdef __SWITCH2__
+    if (lpUnixPath != NULL &&
+        (strncmp(lpUnixPath, "romfs:", 6) == 0 || strncmp(lpUnixPath, "sdmc:", 5) == 0))
+    {
+        lpBuffer.Set(lpUnixPath, strlen(lpUnixPath));
+        return NO_ERROR;
+    }
+#endif
 
 #if !REALPATH_SUPPORTS_NONEXISTENT_FILES
     StringHolder lpExistingPath;

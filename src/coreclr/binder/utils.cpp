@@ -30,6 +30,29 @@ namespace BINDER_SPACE
             return W("\\");
 #endif // TARGET_UNIX
         }
+
+        bool FindPathSeparator(const SString& paths, SString::CIterator startPos, SString::CIterator& iEnd)
+        {
+            while (paths.Find(iEnd, PATH_SEPARATOR_CHAR_W))
+            {
+#ifdef TARGET_SWITCH2
+                bool isDevicePrefix = iEnd > startPos && iEnd + 1 < paths.End() && iEnd[1] == W('/');
+                for (SString::CIterator i = startPos; isDevicePrefix && i < iEnd; ++i)
+                {
+                    WCHAR c = *i;
+                    if (!((c >= W('a') && c <= W('z')) || (c >= W('A') && c <= W('Z'))))
+                        isDevicePrefix = false;
+                }
+                if (isDevicePrefix)
+                {
+                    ++iEnd;
+                    continue;
+                }
+#endif
+                return true;
+            }
+            return false;
+        }
     }
 
     void CombinePath(const SString &pathA,
@@ -117,7 +140,7 @@ namespace BINDER_SPACE
                 GO_WITH_HRESULT(E_INVALIDARG);
             }
         }
-        else if (paths.Find(iEnd, PATH_SEPARATOR_CHAR_W))
+        else if (FindPathSeparator(paths, startPos, iEnd))
         {
             iNext = iEnd + 1;
         }

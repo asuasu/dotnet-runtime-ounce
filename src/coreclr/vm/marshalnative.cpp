@@ -286,7 +286,22 @@ extern "C" IsInCooperativeGCMode_fn QCALLTYPE MarshalNative_GetIsInCooperativeGC
 /************************************************************************
  * Support for the last PInvoke error
  */
+#ifdef TARGET_SWITCH2
+static int* Switch2GetLastPInvokeError()
+{
+    void** slot = switch2_coreclr_tls_slot(SWITCH2_CORECLR_TLS_LAST_PINVOKE_ERROR);
+    int* error = (int*)*slot;
+    if (error == NULL)
+    {
+        error = (int*)calloc(1, sizeof(*error));
+        *slot = error;
+    }
+    return error;
+}
+#define t_lastPInvokeError (*Switch2GetLastPInvokeError())
+#else
 static thread_local int t_lastPInvokeError;
+#endif
 
 FCIMPL0(int, MarshalNative::GetLastPInvokeError)
 {

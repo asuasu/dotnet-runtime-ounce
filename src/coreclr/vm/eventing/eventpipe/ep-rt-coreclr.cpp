@@ -13,7 +13,32 @@
 ep_rt_lock_handle_t _ep_rt_coreclr_config_lock_handle;
 CrstStatic _ep_rt_coreclr_config_lock;
 
+#ifdef TARGET_SWITCH2
+EventPipeCoreCLRThreadHolderTLS& EventPipeCoreCLRThreadHolderTLS::GetThreadTLS()
+{
+	void** slot = switch2_coreclr_tls_slot (SWITCH2_CORECLR_TLS_EVENTPIPE_THREAD_HOLDER);
+	if (*slot == NULL)
+		*slot = new EventPipeCoreCLRThreadHolderTLS ();
+	return *static_cast<EventPipeCoreCLRThreadHolderTLS*> (*slot);
+}
+
+static void DestroyEventPipeCoreCLRThreadHolderTLS (void* value)
+{
+	delete static_cast<EventPipeCoreCLRThreadHolderTLS*> (value);
+}
+
+static struct EventPipeCoreCLRThreadHolderTLSRegistration
+{
+	EventPipeCoreCLRThreadHolderTLSRegistration ()
+	{
+		switch2_coreclr_tls_set_destructor (
+			SWITCH2_CORECLR_TLS_EVENTPIPE_THREAD_HOLDER,
+			DestroyEventPipeCoreCLRThreadHolderTLS);
+	}
+} s_eventPipeCoreCLRThreadHolderTLSRegistration;
+#else
 thread_local EventPipeCoreCLRThreadHolderTLS EventPipeCoreCLRThreadHolderTLS::g_threadHolderTLS;
+#endif
 
 ep_char8_t *volatile _ep_rt_coreclr_diagnostics_cmd_line;
 

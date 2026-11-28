@@ -224,6 +224,20 @@ GlobalizationNative_LoadICUData(const char* path)
     return 0;
 }
 
+#ifdef TARGET_SWITCH2
+int32_t GlobalizationNative_ToAscii(uint32_t flags, const UChar* lpSrc, int32_t cwSrcLength, UChar* lpDst, int32_t cwDstLength)
+{
+    assert_msg(false, "Not supported on this platform", 0);
+    return 0;
+}
+
+int32_t GlobalizationNative_ToUnicode(uint32_t flags, const UChar* lpSrc, int32_t cwSrcLength, UChar* lpDst, int32_t cwDstLength)
+{
+    assert_msg(false, "Not supported on this platform", 0);
+    return 0;
+}
+#endif
+
 // Placeholder for locale string data
 int32_t GlobalizationNative_GetLocaleInfoString(
     const UChar* localeName, LocaleStringData localeStringData, UChar* value, int32_t valueLength, const UChar* uiLocaleName)

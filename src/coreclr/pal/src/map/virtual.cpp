@@ -1433,6 +1433,22 @@ VirtualQuery(
 
     StartBoundary = ALIGN_DOWN((SIZE_T)lpAddress, GetVirtualPageSize());
 
+#ifdef TARGET_SWITCH2
+    void *jitBase;
+    size_t jitLength;
+    if (switch2_query_jit_mapping(lpAddress, &jitBase, &jitLength))
+    {
+        lpBuffer->AllocationBase_PAL_Undefined = jitBase;
+        lpBuffer->BaseAddress = jitBase;
+        lpBuffer->RegionSize = jitLength;
+        lpBuffer->State = MEM_RESERVE;
+        lpBuffer->Protect = PAGE_EXECUTE_READ;
+        lpBuffer->AllocationProtect = PAGE_EXECUTE_READ;
+        lpBuffer->Type = MEM_PRIVATE;
+        goto ExitVirtualQuery;
+    }
+#endif
+
 #if MMAP_IGNORES_HINT
     // Make sure we have memory to map before we try to query it.
     VIRTUALGetBackingFile(pthrCurrent);

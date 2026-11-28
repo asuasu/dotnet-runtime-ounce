@@ -3438,7 +3438,12 @@ public:
 
 #if !defined(DACCESS_COMPILE)
 
+#ifdef TARGET_SWITCH2
+size_t* Switch2GetThreadType();
+#define t_ThreadType (*Switch2GetThreadType())
+#else
 extern thread_local size_t t_ThreadType;
+#endif
 
 // check if current thread is a GC thread (concurrent or server)
 inline BOOL IsGCSpecialThread ()

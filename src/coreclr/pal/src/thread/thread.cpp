@@ -43,6 +43,15 @@ SET_DEFAULT_DEBUG_CHANNEL(THREAD); // some headers have code with asserts, so do
 
 #include <signal.h>
 #include <pthread.h>
+#ifdef __SWITCH2__
+#pragma push_macro("Thread")
+#undef Thread
+extern "C" {
+#include <switch/kernel/thread.h>
+}
+typedef Thread Switch2NativeThread;
+#pragma pop_macro("Thread")
+#endif
 #if HAVE_PTHREAD_NP_H
 #include <pthread_np.h>
 #endif
@@ -175,6 +184,12 @@ Function:
 --*/
 BOOL TLSInitialize()
 {
+#ifdef __SWITCH2__
+    // libnx runs pthread key destructors in key order at thread exit. On Linux the
+    // runtime's thread_local shutdown hook runs before this key's destructor; here it
+    // lives in the shared CoreCLR key, so that key must exist (and sort) first.
+    unsigned int sharedKey = switch2_coreclr_tls_initialize();
+#endif
     /* Create the pthread key for thread objects, which we use
        for fast access to the current thread object. */
     if (pthread_key_create(&thObjKey, InternalEndCurrentThreadWrapper))
@@ -182,6 +197,13 @@ BOOL TLSInitialize()
         ERROR("Couldn't create the thread object key\n");
         return FALSE;
     }
+#ifdef __SWITCH2__
+    if ((unsigned int)thObjKey < sharedKey)
+    {
+        static const char message[] = "STS2 TLS: PAL thread key sorts before the shared CoreCLR key\n";
+        write(STDERR_FILENO, message, sizeof(message) - 1);
+    }
+#endif
 
     return TRUE;
 }
@@ -535,6 +557,8 @@ CorUnix::InternalCreateThread(
 #endif  // PTHREAD_CREATE_MODIFIES_ERRNO
     BOOL fHoldingProcessLock = FALSE;
     int iError = 0;
+    int pthreadAttrInitResult = 0;
+    int stackSizeResult = 0;
     size_t alignedStackSize;
 
     /* Validate parameters */
@@ -596,9 +620,9 @@ CorUnix::InternalCreateThread(
     pNewThread->m_bCreateSuspended = (dwCreationFlags & CREATE_SUSPENDED) == CREATE_SUSPENDED;
     pNewThread->m_eThreadType = eThreadType;
 
-    if (0 != pthread_attr_init(&pthreadAttr))
+    pthreadAttrInitResult = pthread_attr_init(&pthreadAttr);
+    if (pthreadAttrInitResult != 0)
     {
-        ERROR("couldn't initialize pthread attributes\n");
         palError = ERROR_INTERNAL_ERROR;
         goto EXIT;
     }
@@ -630,9 +654,9 @@ CorUnix::InternalCreateThread(
         }
 
         TRACE("setting thread stack size to %zu\n", alignedStackSize);
-        if (0 != pthread_attr_setstacksize(&pthreadAttr, alignedStackSize))
+        stackSizeResult = pthread_attr_setstacksize(&pthreadAttr, alignedStackSize);
+        if (stackSizeResult != 0)
         {
-            ERROR("couldn't set pthread stack size to %zu\n", alignedStackSize);
             palError = ERROR_INTERNAL_ERROR;
             goto EXIT;
         }
@@ -707,7 +731,6 @@ CorUnix::InternalCreateThread(
 
     if (0 != iError)
     {
-        ERROR("pthread_create failed, error is %d (%s)\n", iError, strerror(iError));
         palError = ERROR_NOT_ENOUGH_MEMORY;
         goto EXIT;
     }
@@ -728,10 +751,13 @@ CorUnix::InternalCreateThread(
         {
             *pThreadId = pNewThread->GetThreadId();
         }
+
+#ifdef __SWITCH2__
+        threadDetach((Switch2NativeThread*)pthread);
+#endif
     }
     else
     {
-        ERROR("error occurred in THREADEntry, thread creation failed.\n");
         palError = ERROR_INTERNAL_ERROR;
         goto EXIT;
     }
@@ -1670,7 +1696,6 @@ CPalThread::ThreadEntry(
 #if !HAVE_MACH_EXCEPTIONS
     if (!pThread->EnsureSignalAlternateStack())
     {
-        ASSERT("Cannot allocate alternate stack for SIGSEGV!\n");
         goto fail;
     }
 #endif // !HAVE_MACH_EXCEPTIONS
@@ -1701,7 +1726,6 @@ CPalThread::ThreadEntry(
         palError = pThread->suspensionInfo.InternalSuspendNewThreadFromData(pThread);
         if (NO_ERROR != palError)
         {
-            ASSERT("Error %i attempting to suspend new thread\n", palError);
             goto fail;
         }
 
@@ -2271,9 +2295,9 @@ CPalThread::RunPostCreateInitializers(
     // Call the post-create initializers for embedded classes
     //
 
-    if (pthread_setspecific(thObjKey, reinterpret_cast<void*>(this)))
+    int threadObjectKeyResult = pthread_setspecific(thObjKey, reinterpret_cast<void*>(this));
+    if (threadObjectKeyResult != 0)
     {
-        ASSERT("Unable to set the thread object key's value\n");
         palError = ERROR_INTERNAL_ERROR;
         goto RunPostCreateInitializersExit;
     }
@@ -2321,6 +2345,7 @@ CPalThread::SetStartStatus(
     }
 #endif
 
+#ifndef __SWITCH2__
     //
     // This routine may get called from CPalThread::ThreadEntry
     //
@@ -2328,8 +2353,8 @@ CPalThread::SetStartStatus(
     // suspensions that happen at creation time, so reset
     // m_bCreateSuspended
     //
-
     m_bCreateSuspended = FALSE;
+#endif
 
     iError = pthread_mutex_lock(&m_startMutex);
     if (0 != iError)
@@ -2389,6 +2414,30 @@ CPalThread::WaitForStartStatus(
 
     return m_fStartStatus;
 }
+
+#ifdef __SWITCH2__
+void CPalThread::WaitForStartupResume()
+{
+    pthread_mutex_lock(&m_startMutex);
+    while (!m_fStartupResumeSignaled)
+        pthread_cond_wait(&m_startCond, &m_startMutex);
+    pthread_mutex_unlock(&m_startMutex);
+}
+
+bool CPalThread::SignalStartupResume()
+{
+    pthread_mutex_lock(&m_startMutex);
+    bool signal = m_bCreateSuspended && !m_fStartupResumeSignaled;
+    if (signal)
+    {
+        m_bCreateSuspended = FALSE;
+        m_fStartupResumeSignaled = TRUE;
+        pthread_cond_signal(&m_startCond);
+    }
+    pthread_mutex_unlock(&m_startMutex);
+    return signal;
+}
+#endif
 
 #if !HAVE_MACH_EXCEPTIONS
 /*++

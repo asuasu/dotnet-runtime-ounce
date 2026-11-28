@@ -42,6 +42,9 @@ extern "C" {
 #  define UNW_EMPTY_STRUCT uint8_t unused;
 #endif
 
+#ifdef __SWITCH2__
+#undef aarch64
+#endif
 #define UNW_TARGET      aarch64
 #define UNW_TARGET_AARCH64      1
 
@@ -189,7 +192,7 @@ typedef struct unw_tdep_save_loc
   }
 unw_tdep_save_loc_t;
 
-#ifdef __linux__
+#if defined(__linux__) || defined(__SWITCH2__)
 /* On AArch64, we can directly use ucontext_t as the unwind context,
  * however, the __reserved struct is quite large: tune it down to only
  * the necessary used fields.  */

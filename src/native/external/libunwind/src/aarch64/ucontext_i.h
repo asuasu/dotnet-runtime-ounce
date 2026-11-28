@@ -37,7 +37,7 @@ WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.  */
 
 #define	SCF_FORMAT			AARCH64_SCF_FREEBSD_RT_SIGFRAME
 
-#elif defined(__linux__)
+#elif defined(__linux__) || defined(__SWITCH2__)
 
 #define	UC_MCONTEXT_OFF			0xb0
 #define	SC_GPR_OFF			0x08

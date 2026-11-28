@@ -3,6 +3,10 @@ cmake_minimum_required(VERSION 3.10..3.20)
 
 project(System.Security.Cryptography.Native C)
 
+if(CLR_CMAKE_TARGET_SWITCH2)
+    return()
+endif()
+
 # These are happening inside of OpenSSL-defined macros out of our control
 add_compile_options(-Wno-cast-align)
 add_compile_options(-Wno-reserved-id-macro)

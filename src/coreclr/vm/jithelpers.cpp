@@ -762,7 +762,9 @@ HCIMPLEND
 #ifdef _MSC_VER
 __declspec(selectany) __declspec(thread)  ThreadLocalData t_ThreadStatics;
 #else
+#ifndef TARGET_SWITCH2
 __thread ThreadLocalData t_ThreadStatics;
+#endif
 #endif // _MSC_VER
 
 // This is the routine used by the JIT helpers for the fast path. It is not used by the JIT for the slow path, or by the EE for any path.
@@ -4342,6 +4344,21 @@ HCIMPLEND
 
 #endif // FEATURE_ON_STACK_REPLACEMENT
 
+#ifdef TARGET_SWITCH2
+static unsigned* Switch2GetHandleHistogramProfileRandState()
+{
+    void** slot = switch2_coreclr_tls_slot(SWITCH2_CORECLR_TLS_HANDLE_HISTOGRAM_RNG);
+    unsigned* state = (unsigned*)*slot;
+    if (state == NULL)
+    {
+        state = (unsigned*)calloc(1, sizeof(*state));
+        *state = 100;
+        *slot = state;
+    }
+    return state;
+}
+#endif
+
 static unsigned HandleHistogramProfileRand()
 {
     // Generate a random number (xorshift32)
@@ -4349,7 +4366,11 @@ static unsigned HandleHistogramProfileRand()
     // Intentionally simple for faster random. It's stored in TLS to avoid
     // multithread contention.
     //
+#ifdef TARGET_SWITCH2
+    unsigned& s_rng = *Switch2GetHandleHistogramProfileRandState();
+#else
     static thread_local unsigned s_rng = 100;
+#endif
 
     unsigned x = s_rng;
     x ^= x << 13;

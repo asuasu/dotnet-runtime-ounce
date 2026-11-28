@@ -20,6 +20,7 @@
 
 #ifndef HOST_WIN32
 #include <netinet/in.h>
+#include <arpa/inet.h>
 #endif
 #ifndef HOST_WIN32
 #include <sys/socket.h>

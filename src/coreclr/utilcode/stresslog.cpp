@@ -23,8 +23,24 @@ HANDLE StressLogChunk::s_LogChunkHeap = NULL;
 #ifdef MEMORY_MAPPED_STRESSLOG
 bool StressLogChunk::s_memoryMapped = false;
 #endif
+#ifdef TARGET_SWITCH2
+ThreadStressLog*& StressLog::CurrentThreadLog()
+{
+    return *(ThreadStressLog**)switch2_coreclr_tls_slot(SWITCH2_CORECLR_TLS_STRESS_LOG);
+}
+
+static bool& GetTriedToCreateThreadStressLog()
+{
+    void** slot = switch2_coreclr_tls_slot(SWITCH2_CORECLR_TLS_STRESS_LOG_TRIED);
+    if (*slot == NULL)
+        *slot = calloc(1, sizeof(bool));
+    return *(bool*)*slot;
+}
+#define t_triedToCreateThreadStressLog GetTriedToCreateThreadStressLog()
+#else
 thread_local ThreadStressLog* StressLog::t_pCurrentThreadLog;
 thread_local bool t_triedToCreateThreadStressLog;
+#endif
 #endif // !STRESS_LOG_READONLY
 
 /*********************************************************************************/

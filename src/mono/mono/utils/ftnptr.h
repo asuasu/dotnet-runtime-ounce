@@ -2,6 +2,7 @@
 #define __MONO_UTILS_FTNPTR_H__
 
 #include <config.h>
+#include <mono/utils/mono-codeman.h>
 
 #if defined(TARGET_OSX)
 #if __has_feature(ptrauth_intrinsics)
@@ -27,7 +28,10 @@ typedef gpointer MonoFtnPtr;
  * - use returns in trampolines as well
  * - clean up ifdefs
  */
-#if defined(MONO_ARCH_ENABLE_PTRAUTH)
+#if defined(HOST_SWITCH2)
+#define MINI_ADDR_TO_FTNPTR(addr) ((MonoFtnPtr)mono_code_manager_get_executable_address ((guint8 *)(addr)))
+#define MINI_FTNPTR_TO_ADDR(addr) ((gpointer)(addr))
+#elif defined(MONO_ARCH_ENABLE_PTRAUTH)
 /*
  * Convert a raw pointer to a function to a C function pointer.
  */

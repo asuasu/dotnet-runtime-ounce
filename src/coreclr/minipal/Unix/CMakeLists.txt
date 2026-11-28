@@ -1,8 +1,13 @@
 set(SOURCES
-    doublemapping.cpp
     dn-u16.cpp
     ${CLR_SRC_NATIVE_DIR}/minipal/time.c
 )
+
+if(CLR_CMAKE_TARGET_SWITCH2)
+    list(APPEND SOURCES ${SWITCH2_COMPAT_DIR}/coreclr_doublemapping.cpp)
+else()
+    list(APPEND SOURCES doublemapping.cpp)
+endif()
 
 if(NOT CLR_CROSS_COMPONENTS_BUILD)
     list(APPEND SOURCES

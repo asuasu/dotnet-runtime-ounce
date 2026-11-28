@@ -761,12 +761,45 @@ int NOINLINE WrapperClrCaptureContext(CONTEXT* context)
 #pragma optimize("", on)
 #endif // defined(TARGET_X86) && defined(TARGET_WINDOWS)
 
+#ifdef __SWITCH2__
+static void Switch2PrintFatalString(const char *label, LPCWSTR value)
+{
+    char buffer[1024];
+    int prefix = snprintf(buffer, sizeof(buffer), "STS2 CORECLR FATAL: %s=", label);
+    int length = prefix;
+    if (value == NULL)
+    {
+        length += snprintf(buffer + length, sizeof(buffer) - length, "(null)\n");
+    }
+    else
+    {
+        for (int i = 0; value[i] != 0 && length < (int)sizeof(buffer) - 2; i++)
+        {
+            WCHAR character = value[i];
+            buffer[length++] = character > 0 && character < 128 ? (char)character : '?';
+        }
+        buffer[length++] = '\n';
+    }
+    write(STDERR_FILENO, buffer, length);
+}
+#endif
+
 // This method must return a value to avoid getting non-actionable dumps on x86.
 // If this method were a DECLSPEC_NORETURN then dumps would not provide the necessary
 // context at the point of the failure
 int NOINLINE EEPolicy::HandleFatalError(UINT exitCode, UINT_PTR address, LPCWSTR pszMessage /* = NULL */, PEXCEPTION_POINTERS pExceptionInfo /* = NULL */, LPCWSTR errorSource /* = NULL */, LPCWSTR argExceptionString /* = NULL */)
 {
     WRAPPER_NO_CONTRACT;
+#ifdef __SWITCH2__
+    char fatalHeader[192];
+    int fatalHeaderLength = snprintf(fatalHeader, sizeof(fatalHeader),
+            "STS2 CORECLR FATAL: exit=0x%x address=0x%llx\n",
+            exitCode, (unsigned long long)address);
+    write(STDERR_FILENO, fatalHeader, fatalHeaderLength);
+    Switch2PrintFatalString("message", pszMessage);
+    Switch2PrintFatalString("source", errorSource);
+    Switch2PrintFatalString("exception", argExceptionString);
+#endif
 
     // All of the code from here on out is robust to any failures in any API's that are called.
     FAULT_NOT_FATAL();

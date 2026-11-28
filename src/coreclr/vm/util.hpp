@@ -544,7 +544,12 @@ FORCEINLINE void VoidFreeNativeLibrary(NATIVE_LIBRARY_HANDLE h)
 
 typedef Wrapper<NATIVE_LIBRARY_HANDLE, DoNothing<NATIVE_LIBRARY_HANDLE>, VoidFreeNativeLibrary, 0> NativeLibraryHandleHolder;
 
+#ifdef TARGET_SWITCH2
+size_t* Switch2GetCantStopCount();
+#define t_CantStopCount (*Switch2GetCantStopCount())
+#else
 extern thread_local size_t t_CantStopCount;
+#endif
 
 // For debugging, we can track arbitrary Can't-Stop regions.
 // In V1.0, this was on the Thread object, but we need to track this for threads w/o a Thread object.

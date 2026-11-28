@@ -251,8 +251,11 @@ mono_init_internal (const char *root_domain_name)
 	mono_defaults.method_info_class = mono_class_load_from_name (
 		mono_defaults.corlib, "System.Reflection", "MethodInfo");
 
-	mono_defaults.stack_frame_class = mono_class_load_from_name (
+	mono_defaults.stack_frame_class = mono_class_try_load_from_name (
 	        mono_defaults.corlib, "System.Diagnostics", "MonoStackFrame");
+	if (!mono_defaults.stack_frame_class)
+		mono_defaults.stack_frame_class = mono_class_load_from_name (
+			mono_defaults.corlib, "System.Diagnostics", "StackFrame");
 
 	mono_defaults.marshal_class = mono_class_load_from_name (
 	        mono_defaults.corlib, "System.Runtime.InteropServices", "Marshal");

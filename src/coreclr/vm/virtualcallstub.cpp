@@ -578,7 +578,12 @@ void VirtualCallStubManager::Init(BaseDomain *pDomain, LoaderAllocator *pLoaderA
                               dwTotalReserveMemSize);
         }
 
+#ifdef TARGET_SWITCH2
+        initReservedMem = (BYTE*)ClrVirtualAlloc(NULL, dwTotalReserveMemSize, MEM_RESERVE | MEM_COMMIT,
+                                                 PAGE_READWRITE);
+#else
         initReservedMem = (BYTE*)ExecutableAllocator::Instance()->Reserve(dwTotalReserveMemSize);
+#endif
 
         m_initialReservedMemForHeaps = (BYTE *) initReservedMem;
 

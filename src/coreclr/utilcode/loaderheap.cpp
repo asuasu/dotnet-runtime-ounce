@@ -1011,7 +1011,10 @@ UnlockedLoaderHeap::~UnlockedLoaderHeap()
 
         if (fReleaseMemory)
         {
-            ExecutableAllocator::Instance()->Release(pVirtualAddress);
+            if (IsExecutable())
+                ExecutableAllocator::Instance()->Release(pVirtualAddress);
+            else
+                ExecutableAllocator::Instance()->ReleaseData(pVirtualAddress);
         }
 
         delete pSearch;
@@ -1167,7 +1170,10 @@ BOOL UnlockedLoaderHeap::UnlockedReservePages(size_t dwSizeToCommit)
 
         // Reserve the memory for even non-executable stuff close to the executable code, as it has profound effect
         // on e.g. a static variable access performance.
-        pData = (BYTE *)ExecutableAllocator::Instance()->Reserve(dwSizeToReserve);
+        if (IsExecutable())
+            pData = (BYTE *)ExecutableAllocator::Instance()->Reserve(dwSizeToReserve);
+        else
+            pData = (BYTE *)ExecutableAllocator::Instance()->ReserveData(dwSizeToReserve);
         if (pData == NULL)
         {
             _ASSERTE(!"Unable to reserve memory range for a loaderheap");

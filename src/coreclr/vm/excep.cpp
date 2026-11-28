@@ -7510,9 +7510,34 @@ VOID DECLSPEC_NORETURN UnwindAndContinueRethrowHelperAfterCatch(Frame* pEntryFra
     }
 }
 
+#ifdef TARGET_SWITCH2
+struct Switch2CurrentExceptionState
+{
+    DWORD code;
+    PEXCEPTION_RECORD record;
+    PCONTEXT context;
+};
+
+static Switch2CurrentExceptionState* Switch2GetCurrentExceptionState()
+{
+    void** slot = switch2_coreclr_tls_slot(SWITCH2_CORECLR_TLS_CURRENT_EXCEPTION_STATE);
+    Switch2CurrentExceptionState* state = (Switch2CurrentExceptionState*)*slot;
+    if (state == NULL)
+    {
+        state = (Switch2CurrentExceptionState*)calloc(1, sizeof(*state));
+        *slot = state;
+    }
+    return state;
+}
+
+#define t_dwCurrentExceptionCode (Switch2GetCurrentExceptionState()->code)
+#define t_pCurrentExceptionRecord (Switch2GetCurrentExceptionState()->record)
+#define t_pCurrentExceptionContext (Switch2GetCurrentExceptionState()->context)
+#else
 thread_local DWORD t_dwCurrentExceptionCode;
 thread_local PEXCEPTION_RECORD t_pCurrentExceptionRecord;
 thread_local PCONTEXT t_pCurrentExceptionContext;
+#endif
 
 void GetCurrentExceptionPointers(PEXCEPTION_POINTERS pExceptionInfo DEBUG_ARG(bool checkExceptionRecordLocation))
 {

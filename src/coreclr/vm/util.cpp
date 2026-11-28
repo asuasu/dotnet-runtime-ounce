@@ -17,8 +17,31 @@
 
 #ifndef DACCESS_COMPILE
 
+#ifdef TARGET_SWITCH2
+static size_t* GetThreadSize(Switch2CoreClrTlsSlot slotIndex)
+{
+    void** slot = switch2_coreclr_tls_slot(slotIndex);
+    size_t* value = (size_t*)*slot;
+    if (value == NULL)
+    {
+        value = (size_t*)calloc(1, sizeof(*value));
+        *slot = value;
+    }
+    return value;
+}
 
+size_t* Switch2GetThreadType()
+{
+    return GetThreadSize(SWITCH2_CORECLR_TLS_THREAD_TYPE);
+}
+
+size_t* Switch2GetCantStopCount()
+{
+    return GetThreadSize(SWITCH2_CORECLR_TLS_CANT_STOP_COUNT);
+}
+#else
 thread_local size_t t_ThreadType;
+#endif
 
 void ClrFlsSetThreadType(TlsThreadTypeFlag flag)
 {
@@ -37,7 +60,9 @@ void ClrFlsClearThreadType(TlsThreadTypeFlag flag)
     t_ThreadType &= ~flag;
 }
 
+#ifndef TARGET_SWITCH2
 thread_local size_t t_CantStopCount;
+#endif
 
 
 //************************************************************************
