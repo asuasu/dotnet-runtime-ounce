@@ -733,6 +733,10 @@ bool CallCountingManager::SetCodeEntryPoint(
             forwarderStubAllocationTracker.SuppressRelease();
         }
 
+#ifdef __SWITCH2__
+        // A Switch2Compat-redirected method keeps its redirect behind the forwarder too.
+        Switch2GetRedirectedEntryPoint(methodDesc, &callCountingCodeEntryPoint);
+#endif
         forwarderStub->SetTargetInterlocked(callCountingCodeEntryPoint, false);
         callCountingCodeEntryPoint = forwarderStub->GetEntryPoint();
     }

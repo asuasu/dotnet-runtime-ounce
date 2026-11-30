@@ -139,7 +139,14 @@ public:
 #ifndef DACCESS_COMPILE
     void Initialize(PCODE targetForMethod, CallCount* remainingCallCountCell)
     {
+#ifdef TARGET_SWITCH2
+        // The data page of an interleaved stub heap lies inside a kaiHEN code mapping, which is
+        // read-only in the game; write it through the published staging copy, as precodes do.
+        ExecutableWriterHolder<CallCountingStubData> dataWriter(GetData(), sizeof(CallCountingStubData));
+        CallCountingStubData *pStubData = dataWriter.GetRW();
+#else
         PTR_CallCountingStubData pStubData = GetData();
+#endif
         pStubData->RemainingCallCountCell = remainingCallCountCell;
         pStubData->TargetForMethod = targetForMethod;
         pStubData->TargetForThresholdReached = CallCountingStub::TargetForThresholdReached;

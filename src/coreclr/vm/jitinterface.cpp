@@ -12388,6 +12388,150 @@ static CorJitResult CompileMethodWithEtwWrapper(EEJitManager *jitMgr,
 }
 #endif // FEATURE_INTERPRETER
 
+#ifdef TARGET_SWITCH2
+// Switch 2 JIT profiling: wraps the EE's ICorJitInfo so every JIT-to-EE callback is timed.
+// compileMethod time minus callback time is the JIT's own work (import, optimization, code
+// generation); the callbacks are the EE's (type loading, token resolution, method and class
+// queries, code allocation). Read by the stall log through switch2_jit_split and
+// switch2_jit_ee_apis. Ticks are the CPU system counter (cntpct_el0).
+namespace switch2jit
+{
+enum EeApi
+{
+#define DEF_CLR_API(name) API_##name,
+#include "../jit/ICorJitInfo_names_generated.h"
+#undef DEF_CLR_API
+    ApiCount
+};
+
+const char *const ApiNames[] =
+{
+#define DEF_CLR_API(name) #name,
+#include "../jit/ICorJitInfo_names_generated.h"
+#undef DEF_CLR_API
+};
+
+uint64_t g_apiCalls[ApiCount];
+uint64_t g_apiTicks[ApiCount];
+uint64_t g_compiles;
+uint64_t g_compileTicks;
+uint64_t g_eeCalls;
+uint64_t g_eeTicks;
+// The same totals for the main thread only (the one that calls switch2_jit_split), whose
+// compiles stall frames; background tier-1 compiles do not.
+uint64_t g_mainThread;
+bool g_mainThreadKnown;
+uint64_t g_mainCompiles;
+uint64_t g_mainCompileTicks;
+uint64_t g_mainEeTicks;
+
+// Horizon keeps each thread's TLS region address in TPIDRRO_EL0, so it identifies the thread.
+inline uint64_t ThreadId()
+{
+    uint64_t tls;
+    __asm__ __volatile__("mrs %0, tpidrro_el0" : "=r"(tls));
+    return tls;
+}
+
+inline bool OnMainThread()
+{
+    return __atomic_load_n(&g_mainThreadKnown, __ATOMIC_ACQUIRE) && ThreadId() == g_mainThread;
+}
+
+inline uint64_t Tick()
+{
+    uint64_t tick;
+    __asm__ __volatile__("mrs %0, cntpct_el0" : "=r"(tick));
+    return tick;
+}
+
+class TimedJitInfo final : public ICorJitInfo
+{
+public:
+    explicit TimedJitInfo(ICorJitInfo *inner) : wrapHnd(inner), m_main(OnMainThread()) {}
+
+    void CLR_API_Enter(EeApi)
+    {
+        m_start = Tick();
+    }
+
+    void CLR_API_Leave(EeApi api)
+    {
+        const uint64_t ticks = Tick() - m_start;
+        __atomic_fetch_add(&g_apiCalls[api], 1, __ATOMIC_RELAXED);
+        __atomic_fetch_add(&g_apiTicks[api], ticks, __ATOMIC_RELAXED);
+        __atomic_fetch_add(&g_eeCalls, 1, __ATOMIC_RELAXED);
+        __atomic_fetch_add(&g_eeTicks, ticks, __ATOMIC_RELAXED);
+        if (m_main)
+            __atomic_fetch_add(&g_mainEeTicks, ticks, __ATOMIC_RELAXED);
+    }
+
+    bool IsMain() const { return m_main; }
+
+private:
+    ICorJitInfo *wrapHnd;
+    uint64_t m_start = 0;
+    bool m_main;
+
+#include "icorjitinfoimpl_generated.h"
+};
+
+#define WrapICorJitInfo TimedJitInfo
+#define wrapComp this
+#include "../jit/ICorJitInfo_wrapper_generated.hpp"
+#undef wrapComp
+#undef WrapICorJitInfo
+#undef API_ENTER
+#undef API_LEAVE
+} // namespace switch2jit
+
+// out: 0 tick frequency, 1 compiles, 2 compileMethod ticks, 3 EE callbacks, 4 EE callback ticks,
+// 5..7 main-thread compiles, compileMethod ticks and EE callback ticks.
+// The first call records the calling thread as the main thread.
+extern "C" int switch2_jit_split(uint64_t *out, int count)
+{
+    if (!__atomic_load_n(&switch2jit::g_mainThreadKnown, __ATOMIC_ACQUIRE))
+    {
+        switch2jit::g_mainThread = switch2jit::ThreadId();
+        __atomic_store_n(&switch2jit::g_mainThreadKnown, true, __ATOMIC_RELEASE);
+    }
+    uint64_t frequency;
+    __asm__ __volatile__("mrs %0, cntfrq_el0" : "=r"(frequency));
+    const uint64_t values[] = {
+        frequency,
+        __atomic_load_n(&switch2jit::g_compiles, __ATOMIC_RELAXED),
+        __atomic_load_n(&switch2jit::g_compileTicks, __ATOMIC_RELAXED),
+        __atomic_load_n(&switch2jit::g_eeCalls, __ATOMIC_RELAXED),
+        __atomic_load_n(&switch2jit::g_eeTicks, __ATOMIC_RELAXED),
+        __atomic_load_n(&switch2jit::g_mainCompiles, __ATOMIC_RELAXED),
+        __atomic_load_n(&switch2jit::g_mainCompileTicks, __ATOMIC_RELAXED),
+        __atomic_load_n(&switch2jit::g_mainEeTicks, __ATOMIC_RELAXED),
+    };
+    int written = 0;
+    for (; out && written < count && written < (int)(sizeof(values) / sizeof(values[0])); written++)
+        out[written] = values[written];
+    return written;
+}
+
+// Per-callback cumulative calls and ticks; returns the number of callbacks.
+extern "C" int switch2_jit_ee_apis(uint64_t *calls, uint64_t *ticks, int count)
+{
+    for (int i = 0; i < count && i < switch2jit::ApiCount; i++)
+    {
+        if (calls)
+            calls[i] = __atomic_load_n(&switch2jit::g_apiCalls[i], __ATOMIC_RELAXED);
+        if (ticks)
+            ticks[i] = __atomic_load_n(&switch2jit::g_apiTicks[i], __ATOMIC_RELAXED);
+    }
+    return switch2jit::ApiCount;
+}
+
+extern "C" const char *switch2_jit_ee_api_name(int index)
+{
+    return index >= 0 && index < switch2jit::ApiCount ? switch2jit::ApiNames[index] : nullptr;
+}
+#endif // TARGET_SWITCH2
+
 //
 // Helper function because can't have dtors in BEGIN_SO_TOLERANT_CODE.
 //
@@ -12475,11 +12619,29 @@ CorJitResult invokeCompileMethodHelper(EEJitManager *jitMgr,
 #else
     if (FAILED(ret))
     {
+#ifdef TARGET_SWITCH2
+        switch2jit::TimedJitInfo timedComp(comp);
+        const uint64_t compileStart = switch2jit::Tick();
+        ret = jitMgr->m_jit->compileMethod( &timedComp,
+                                            info,
+                                            CORJIT_FLAGS::CORJIT_FLAG_CALL_GETJITFLAGS,
+                                            nativeEntry,
+                                            nativeSizeOfCode);
+        __atomic_fetch_add(&switch2jit::g_compiles, 1, __ATOMIC_RELAXED);
+        const uint64_t compileTicks = switch2jit::Tick() - compileStart;
+        __atomic_fetch_add(&switch2jit::g_compileTicks, compileTicks, __ATOMIC_RELAXED);
+        if (timedComp.IsMain())
+        {
+            __atomic_fetch_add(&switch2jit::g_mainCompiles, 1, __ATOMIC_RELAXED);
+            __atomic_fetch_add(&switch2jit::g_mainCompileTicks, compileTicks, __ATOMIC_RELAXED);
+        }
+#else
         ret = jitMgr->m_jit->compileMethod( comp,
                                             info,
                                             CORJIT_FLAGS::CORJIT_FLAG_CALL_GETJITFLAGS,
                                             nativeEntry,
                                             nativeSizeOfCode);
+#endif
     }
 #endif // FEATURE_INTERPRETER
 

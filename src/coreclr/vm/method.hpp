@@ -3633,4 +3633,9 @@ void InitReadyToRunStandaloneMethodMetadata();
 
 #include "method.inl"
 
+#ifdef __SWITCH2__
+// Switch2Compat method redirects: true and the redirect target when method is redirected.
+bool Switch2GetRedirectedEntryPoint(MethodDesc *method, PCODE *entryPoint);
+#endif
+
 #endif // !_METHOD_H

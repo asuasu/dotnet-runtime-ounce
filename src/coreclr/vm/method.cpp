@@ -3099,6 +3099,9 @@ void MethodDesc::TrySetInitialCodeEntryPointForVersionableMethod(
 {
     WRAPPER_NO_CONTRACT;
     _ASSERTE(entryPoint != (PCODE)NULL);
+#ifdef __SWITCH2__
+    Switch2GetRedirectedEntryPoint(this, &entryPoint);
+#endif
     _ASSERTE(IsVersionable());
     _ASSERTE(mayHaveEntryPointSlotsToBackpatch == MayHaveEntryPointSlotsToBackpatch());
 
@@ -3117,6 +3120,11 @@ void MethodDesc::SetCodeEntryPoint(PCODE entryPoint)
 {
     WRAPPER_NO_CONTRACT;
     _ASSERTE(entryPoint != (PCODE)NULL);
+#ifdef __SWITCH2__
+    // Tiered compilation re-points methods (call counting stubs, tier-1 code, resets). A
+    // method Switch2Compat redirected keeps its redirect target whatever is set here.
+    Switch2GetRedirectedEntryPoint(this, &entryPoint);
+#endif
 
     if (MayHaveEntryPointSlotsToBackpatch())
     {
@@ -3154,6 +3162,35 @@ static void *switch2_redirect_sources[switch2_redirect_capacity];
 static PCODE switch2_redirect_original_code[switch2_redirect_capacity];
 static bool switch2_redirect_startup_gate[switch2_redirect_capacity];
 static LONG switch2_redirect_lock_word = 0;
+// Entry point each redirected method must keep, read without the lock by the entry-point
+// setters (set before the source is published, cleared before it is removed).
+static PCODE switch2_redirect_target_code[switch2_redirect_capacity];
+static LONG switch2_redirect_count = 0;
+
+bool Switch2GetRedirectedEntryPoint(MethodDesc *method, PCODE *entryPoint)
+{
+    if (VolatileLoad(&switch2_redirect_count) == 0)
+        return false;
+    for (int i = 0; i < switch2_redirect_capacity; i++)
+    {
+        if (VolatileLoad(&switch2_redirect_sources[i]) == method)
+        {
+            PCODE target = VolatileLoad(&switch2_redirect_target_code[i]);
+            if (target == (PCODE)NULL)
+                return false;
+            *entryPoint = target;
+            return true;
+        }
+    }
+    return false;
+}
+
+static void Switch2ForgetRedirect(int i)
+{
+    VolatileStore(&switch2_redirect_target_code[i], (PCODE)NULL);
+    VolatileStore(&switch2_redirect_sources[i], (void *)nullptr);
+    InterlockedDecrement(&switch2_redirect_count);
+}
 
 // Uncontended in practice (only Switch2Compat on the main thread). A contended caller
 // sleeps instead of spinning so a lower-priority holder can run.
@@ -3202,10 +3239,11 @@ static int Switch2RedirectLocked(MethodDesc *sourceMethod, MethodDesc *targetMet
         {
             if (switch2_redirect_sources[i] == sourceMethod)
             {
-                Switch2RestoreEntryPoint(sourceMethod, switch2_redirect_original_code[i]);
-                switch2_redirect_sources[i] = nullptr;
+                PCODE originalCode = switch2_redirect_original_code[i];
+                Switch2ForgetRedirect(i);
                 switch2_redirect_original_code[i] = 0;
                 switch2_redirect_startup_gate[i] = false;
+                Switch2RestoreEntryPoint(sourceMethod, originalCode);
                 return 1;
             }
         }
@@ -3218,6 +3256,7 @@ static int Switch2RedirectLocked(MethodDesc *sourceMethod, MethodDesc *targetMet
     {
         if (switch2_redirect_sources[i] == sourceMethod)
         {
+            VolatileStore(&switch2_redirect_target_code[i], targetCode);
             Switch2SetEntryPoint(sourceMethod, targetCode);
             return 1;
         }
@@ -3228,9 +3267,11 @@ static int Switch2RedirectLocked(MethodDesc *sourceMethod, MethodDesc *targetMet
         {
             // The caller prepares the source method first, so its compiled code exists.
             PCODE originalCode = sourceMethod->GetNativeCode();
-            switch2_redirect_sources[i] = sourceMethod;
             switch2_redirect_original_code[i] = originalCode;
             switch2_redirect_startup_gate[i] = false;
+            VolatileStore(&switch2_redirect_target_code[i], targetCode);
+            InterlockedIncrement(&switch2_redirect_count);
+            VolatileStore(&switch2_redirect_sources[i], (void *)sourceMethod);
             Switch2SetEntryPoint(sourceMethod, targetCode);
             return 1;
         }
@@ -3287,10 +3328,11 @@ extern "C" int switch2_complete_startup_gate()
             if (switch2_redirect_startup_gate[i])
             {
                 MethodDesc *sourceMethod = static_cast<MethodDesc *>(switch2_redirect_sources[i]);
-                Switch2RestoreEntryPoint(sourceMethod, switch2_redirect_original_code[i]);
-                switch2_redirect_sources[i] = nullptr;
+                PCODE originalCode = switch2_redirect_original_code[i];
+                Switch2ForgetRedirect(i);
                 switch2_redirect_original_code[i] = 0;
                 switch2_redirect_startup_gate[i] = false;
+                Switch2RestoreEntryPoint(sourceMethod, originalCode);
                 restored++;
             }
         }
@@ -3308,6 +3350,14 @@ void MethodDesc::ResetCodeEntryPoint()
 {
     WRAPPER_NO_CONTRACT;
     _ASSERTE(IsVersionable());
+#ifdef __SWITCH2__
+    PCODE redirectedEntryPoint;
+    if (Switch2GetRedirectedEntryPoint(this, &redirectedEntryPoint))
+    {
+        SetCodeEntryPoint(redirectedEntryPoint);
+        return;
+    }
+#endif
 
     if (MayHaveEntryPointSlotsToBackpatch())
     {
