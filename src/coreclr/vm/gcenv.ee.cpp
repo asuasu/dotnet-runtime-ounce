@@ -833,8 +833,17 @@ void GCToEEInterface::DiagUpdateGenerationBounds()
 #endif // GC_PROFILING
 }
 
+#ifdef TARGET_SWITCH2
+// The game's crash trail (Godot platform/switch2/crash_trail.h), when linked in.
+extern "C" void switch2_trail_gc_done(int generation) __attribute__((weak));
+#endif
+
 void GCToEEInterface::DiagGCEnd(size_t index, int gen, int reason, bool fConcurrent)
 {
+#ifdef TARGET_SWITCH2
+    if (switch2_trail_gc_done)
+        switch2_trail_gc_done(gen);
+#endif
 #ifdef GC_PROFILING
     // We were only doing generation bounds and GC finish callback for non concurrent GCs so
     // I am keeping that behavior to not break profilers. But if BasicGC monitoring is enabled

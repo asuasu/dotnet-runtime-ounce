@@ -445,6 +445,11 @@ bool GCToOSInterface::CanGetCurrentProcessorNumber()
 // Flush write buffers of processors that are executing threads of the current process
 void GCToOSInterface::FlushProcessWriteBuffers()
 {
+#ifdef __SWITCH2__
+    // No membarrier, and mprotect is a no-op stub: see switch2_flush_process_write_buffers.
+    switch2_flush_process_write_buffers();
+    return;
+#endif
     if (s_flushUsingMemBarrier)
     {
         int status = membarrier(MEMBARRIER_CMD_PRIVATE_EXPEDITED, 0);

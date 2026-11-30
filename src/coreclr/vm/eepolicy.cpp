@@ -762,6 +762,26 @@ int NOINLINE WrapperClrCaptureContext(CONTEXT* context)
 #endif // defined(TARGET_X86) && defined(TARGET_WINDOWS)
 
 #ifdef __SWITCH2__
+// The game's crash trail (Godot platform/switch2/crash_trail.h), when linked in.
+extern "C" void switch2_trail_fatal(uint32_t code, uint64_t address, const char *text) __attribute__((weak));
+
+// Appends "label=value; " (ASCII) to the trail's fatal text.
+static int Switch2AppendFatalString(char *buffer, int length, int size, const char *label, LPCWSTR value)
+{
+    if (value == NULL || length >= size - 1)
+        return length;
+    length += snprintf(buffer + length, size - length, "%s%s=", length ? "; " : "", label);
+    for (int i = 0; value[i] != 0 && length < size - 1; i++)
+    {
+        WCHAR character = value[i];
+        buffer[length++] = character >= 32 && character < 127 ? (char)character : '?';
+    }
+    if (length > size - 1)
+        length = size - 1;
+    buffer[length] = '\0';
+    return length;
+}
+
 static void Switch2PrintFatalString(const char *label, LPCWSTR value)
 {
     char buffer[1024];
@@ -799,6 +819,16 @@ int NOINLINE EEPolicy::HandleFatalError(UINT exitCode, UINT_PTR address, LPCWSTR
     Switch2PrintFatalString("message", pszMessage);
     Switch2PrintFatalString("source", errorSource);
     Switch2PrintFatalString("exception", argExceptionString);
+    if (switch2_trail_fatal)
+    {
+        char trailText[256];
+        int trailLength = 0;
+        trailText[0] = '\0';
+        trailLength = Switch2AppendFatalString(trailText, trailLength, sizeof(trailText), "message", pszMessage);
+        trailLength = Switch2AppendFatalString(trailText, trailLength, sizeof(trailText), "source", errorSource);
+        trailLength = Switch2AppendFatalString(trailText, trailLength, sizeof(trailText), "exception", argExceptionString);
+        switch2_trail_fatal(exitCode, (uint64_t)address, trailText);
+    }
 #endif
 
     // All of the code from here on out is robust to any failures in any API's that are called.

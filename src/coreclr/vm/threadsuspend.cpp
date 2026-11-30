@@ -5395,9 +5395,19 @@ void Thread::UnmarkForSuspension(ULONG mask)
 
 //----------------------------------------------------------------------------
 
+#ifdef TARGET_SWITCH2
+// The game's crash trail (Godot platform/switch2/crash_trail.h), when linked in.
+extern "C" void switch2_trail_suspend(uint32_t reason, int for_gc) __attribute__((weak));
+extern "C" void switch2_trail_resume(void) __attribute__((weak));
+#endif
+
 void ThreadSuspend::RestartEE(BOOL bFinishedGC, BOOL SuspendSucceeded)
 {
     ThreadSuspend::s_fSuspended = false;
+#ifdef TARGET_SWITCH2
+    if (switch2_trail_resume)
+        switch2_trail_resume();
+#endif
 #ifdef TIME_SUSPEND
     g_SuspendStatistics.StartRestart();
 #endif //TIME_SUSPEND
@@ -5540,6 +5550,10 @@ void ThreadSuspend::RestartEE(BOOL bFinishedGC, BOOL SuspendSucceeded)
 //
 void ThreadSuspend::SuspendEE(SUSPEND_REASON reason)
 {
+#ifdef TARGET_SWITCH2
+    if (switch2_trail_suspend)
+        switch2_trail_suspend((uint32_t)reason, reason == SUSPEND_FOR_GC || reason == SUSPEND_FOR_GC_PREP);
+#endif
 #ifdef TIME_SUSPEND
     g_SuspendStatistics.StartSuspend();
 #endif //TIME_SUSPEND

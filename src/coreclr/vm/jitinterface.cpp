@@ -12389,41 +12389,22 @@ static CorJitResult CompileMethodWithEtwWrapper(EEJitManager *jitMgr,
 #endif // FEATURE_INTERPRETER
 
 #ifdef TARGET_SWITCH2
-// Switch 2 JIT profiling: wraps the EE's ICorJitInfo so every JIT-to-EE callback is timed.
-// compileMethod time minus callback time is the JIT's own work (import, optimization, code
-// generation); the callbacks are the EE's (type loading, token resolution, method and class
-// queries, code allocation). Read by the stall log through switch2_jit_split and
-// switch2_jit_ee_apis. Ticks are the CPU system counter (cntpct_el0).
+// Switch 2 JIT counters for the stall log (switch2_jit_split) and the compile recorder for the
+// startup JIT pack (switch2_jit_record / _take). Ticks are the CPU system counter (cntpct_el0).
+// The game's crash trail (Godot platform/switch2/crash_trail.h), when linked in.
+extern "C" void switch2_trail_jit_begin(const char *type_name, const char *method_name, uint32_t tier) __attribute__((weak));
+extern "C" void switch2_trail_jit_end(int failed) __attribute__((weak));
+
 namespace switch2jit
 {
-enum EeApi
-{
-#define DEF_CLR_API(name) API_##name,
-#include "../jit/ICorJitInfo_names_generated.h"
-#undef DEF_CLR_API
-    ApiCount
-};
-
-const char *const ApiNames[] =
-{
-#define DEF_CLR_API(name) #name,
-#include "../jit/ICorJitInfo_names_generated.h"
-#undef DEF_CLR_API
-};
-
-uint64_t g_apiCalls[ApiCount];
-uint64_t g_apiTicks[ApiCount];
 uint64_t g_compiles;
 uint64_t g_compileTicks;
-uint64_t g_eeCalls;
-uint64_t g_eeTicks;
 // The same totals for the main thread only (the one that calls switch2_jit_split), whose
 // compiles stall frames; background tier-1 compiles do not.
 uint64_t g_mainThread;
 bool g_mainThreadKnown;
 uint64_t g_mainCompiles;
 uint64_t g_mainCompileTicks;
-uint64_t g_mainEeTicks;
 
 // Horizon keeps each thread's TLS region address in TPIDRRO_EL0, so it identifies the thread.
 inline uint64_t ThreadId()
@@ -12432,6 +12413,20 @@ inline uint64_t ThreadId()
     __asm__ __volatile__("mrs %0, tpidrro_el0" : "=r"(tls));
     return tls;
 }
+
+// Main-thread compiles recorded for the startup JIT pack (switch2_jit_record / _take).
+// Written and drained on the main thread only.
+constexpr uint32_t RecordCapacity = 16384;
+struct RecordedCompile
+{
+    void *method;
+    void *methodTable;
+    uint64_t flags; // 1 = tier 0
+};
+RecordedCompile g_records[RecordCapacity];
+uint32_t g_recordCount;
+uint32_t g_recordDropped;
+bool g_recording;
 
 inline bool OnMainThread()
 {
@@ -12444,50 +12439,10 @@ inline uint64_t Tick()
     __asm__ __volatile__("mrs %0, cntpct_el0" : "=r"(tick));
     return tick;
 }
-
-class TimedJitInfo final : public ICorJitInfo
-{
-public:
-    explicit TimedJitInfo(ICorJitInfo *inner) : wrapHnd(inner), m_main(OnMainThread()) {}
-
-    void CLR_API_Enter(EeApi)
-    {
-        m_start = Tick();
-    }
-
-    void CLR_API_Leave(EeApi api)
-    {
-        const uint64_t ticks = Tick() - m_start;
-        __atomic_fetch_add(&g_apiCalls[api], 1, __ATOMIC_RELAXED);
-        __atomic_fetch_add(&g_apiTicks[api], ticks, __ATOMIC_RELAXED);
-        __atomic_fetch_add(&g_eeCalls, 1, __ATOMIC_RELAXED);
-        __atomic_fetch_add(&g_eeTicks, ticks, __ATOMIC_RELAXED);
-        if (m_main)
-            __atomic_fetch_add(&g_mainEeTicks, ticks, __ATOMIC_RELAXED);
-    }
-
-    bool IsMain() const { return m_main; }
-
-private:
-    ICorJitInfo *wrapHnd;
-    uint64_t m_start = 0;
-    bool m_main;
-
-#include "icorjitinfoimpl_generated.h"
-};
-
-#define WrapICorJitInfo TimedJitInfo
-#define wrapComp this
-#include "../jit/ICorJitInfo_wrapper_generated.hpp"
-#undef wrapComp
-#undef WrapICorJitInfo
-#undef API_ENTER
-#undef API_LEAVE
 } // namespace switch2jit
 
-// out: 0 tick frequency, 1 compiles, 2 compileMethod ticks, 3 EE callbacks, 4 EE callback ticks,
-// 5..7 main-thread compiles, compileMethod ticks and EE callback ticks.
-// The first call records the calling thread as the main thread.
+// out: 0 tick frequency, 1 compiles, 2 compileMethod ticks, 3 main-thread compiles,
+// 4 main-thread compileMethod ticks. The first call records the calling thread as the main thread.
 extern "C" int switch2_jit_split(uint64_t *out, int count)
 {
     if (!__atomic_load_n(&switch2jit::g_mainThreadKnown, __ATOMIC_ACQUIRE))
@@ -12501,11 +12456,8 @@ extern "C" int switch2_jit_split(uint64_t *out, int count)
         frequency,
         __atomic_load_n(&switch2jit::g_compiles, __ATOMIC_RELAXED),
         __atomic_load_n(&switch2jit::g_compileTicks, __ATOMIC_RELAXED),
-        __atomic_load_n(&switch2jit::g_eeCalls, __ATOMIC_RELAXED),
-        __atomic_load_n(&switch2jit::g_eeTicks, __ATOMIC_RELAXED),
         __atomic_load_n(&switch2jit::g_mainCompiles, __ATOMIC_RELAXED),
         __atomic_load_n(&switch2jit::g_mainCompileTicks, __ATOMIC_RELAXED),
-        __atomic_load_n(&switch2jit::g_mainEeTicks, __ATOMIC_RELAXED),
     };
     int written = 0;
     for (; out && written < count && written < (int)(sizeof(values) / sizeof(values[0])); written++)
@@ -12513,23 +12465,36 @@ extern "C" int switch2_jit_split(uint64_t *out, int count)
     return written;
 }
 
-// Per-callback cumulative calls and ticks; returns the number of callbacks.
-extern "C" int switch2_jit_ee_apis(uint64_t *calls, uint64_t *ticks, int count)
+// Starts or stops recording main-thread compiles (main thread only).
+extern "C" void switch2_jit_record(int enable)
 {
-    for (int i = 0; i < count && i < switch2jit::ApiCount; i++)
-    {
-        if (calls)
-            calls[i] = __atomic_load_n(&switch2jit::g_apiCalls[i], __ATOMIC_RELAXED);
-        if (ticks)
-            ticks[i] = __atomic_load_n(&switch2jit::g_apiTicks[i], __ATOMIC_RELAXED);
-    }
-    return switch2jit::ApiCount;
+    switch2jit::g_recording = enable != 0;
 }
 
-extern "C" const char *switch2_jit_ee_api_name(int index)
+// Moves up to max recorded compiles into out as (MethodDesc*, MethodTable*, flags) triples and
+// returns how many; out may hold fewer than recorded, the rest stay for the next call. Main
+// thread only. *dropped gets the number lost to a full buffer since the last call.
+extern "C" int switch2_jit_take(uint64_t *out, int max, uint32_t *dropped)
 {
-    return index >= 0 && index < switch2jit::ApiCount ? switch2jit::ApiNames[index] : nullptr;
+    const uint32_t n = switch2jit::g_recordCount < (uint32_t)max ? switch2jit::g_recordCount : (uint32_t)max;
+    for (uint32_t i = 0; i < n; i++)
+    {
+        out[i * 3] = (uint64_t)switch2jit::g_records[i].method;
+        out[i * 3 + 1] = (uint64_t)switch2jit::g_records[i].methodTable;
+        out[i * 3 + 2] = switch2jit::g_records[i].flags;
+    }
+    const uint32_t left = switch2jit::g_recordCount - n;
+    for (uint32_t i = 0; i < left; i++)
+        switch2jit::g_records[i] = switch2jit::g_records[n + i];
+    switch2jit::g_recordCount = left;
+    if (dropped)
+    {
+        *dropped = switch2jit::g_recordDropped;
+        switch2jit::g_recordDropped = 0;
+    }
+    return (int)n;
 }
+
 #endif // TARGET_SWITCH2
 
 //
@@ -12620,20 +12585,60 @@ CorJitResult invokeCompileMethodHelper(EEJitManager *jitMgr,
     if (FAILED(ret))
     {
 #ifdef TARGET_SWITCH2
-        switch2jit::TimedJitInfo timedComp(comp);
+        if (switch2_trail_jit_begin)
+        {
+            // Names from metadata only: no allocation in the compile path.
+            MethodDesc *compiled = reinterpret_cast<MethodDesc *>(info->ftn);
+            LPCUTF8 typeName = nullptr;
+            LPCUTF8 typeNamespace = nullptr;
+            char qualified[96];
+            qualified[0] = '\0';
+            if (SUCCEEDED(compiled->GetMDImport()->GetNameOfTypeDef(compiled->GetMethodTable()->GetCl(), &typeName, &typeNamespace)))
+                snprintf(qualified, sizeof(qualified), "%s%s%s", typeNamespace ? typeNamespace : "",
+                         typeNamespace && *typeNamespace ? "." : "", typeName ? typeName : "?");
+            // TrailTier_* in crash_trail_format.h.
+            uint32_t tier = 0;
+            if (jitFlags.IsSet(CORJIT_FLAGS::CORJIT_FLAG_OSR))
+                tier = 3;
+            else if (jitFlags.IsSet(CORJIT_FLAGS::CORJIT_FLAG_BBINSTR))
+                tier = 4;
+            else if (jitFlags.IsSet(CORJIT_FLAGS::CORJIT_FLAG_TIER0))
+                tier = 1;
+            else if (jitFlags.IsSet(CORJIT_FLAGS::CORJIT_FLAG_TIER1))
+                tier = 2;
+            switch2_trail_jit_begin(qualified[0] ? qualified : "?", compiled->GetName(), tier);
+        }
+        const bool onMainThread = switch2jit::OnMainThread();
         const uint64_t compileStart = switch2jit::Tick();
-        ret = jitMgr->m_jit->compileMethod( &timedComp,
+        ret = jitMgr->m_jit->compileMethod( comp,
                                             info,
                                             CORJIT_FLAGS::CORJIT_FLAG_CALL_GETJITFLAGS,
                                             nativeEntry,
                                             nativeSizeOfCode);
+        if (switch2_trail_jit_end)
+            switch2_trail_jit_end(ret != CORJIT_OK);
         __atomic_fetch_add(&switch2jit::g_compiles, 1, __ATOMIC_RELAXED);
         const uint64_t compileTicks = switch2jit::Tick() - compileStart;
         __atomic_fetch_add(&switch2jit::g_compileTicks, compileTicks, __ATOMIC_RELAXED);
-        if (timedComp.IsMain())
+        if (onMainThread)
         {
             __atomic_fetch_add(&switch2jit::g_mainCompiles, 1, __ATOMIC_RELAXED);
             __atomic_fetch_add(&switch2jit::g_mainCompileTicks, compileTicks, __ATOMIC_RELAXED);
+            if (switch2jit::g_recording && SUCCEEDED(ret))
+            {
+                if (switch2jit::g_recordCount < switch2jit::RecordCapacity)
+                {
+                    MethodDesc *recorded = reinterpret_cast<MethodDesc *>(info->ftn);
+                    switch2jit::RecordedCompile &record = switch2jit::g_records[switch2jit::g_recordCount++];
+                    record.method = recorded;
+                    record.methodTable = recorded->GetMethodTable();
+                    record.flags = jitFlags.IsSet(CORJIT_FLAGS::CORJIT_FLAG_TIER0) ? 1 : 0;
+                }
+                else
+                {
+                    switch2jit::g_recordDropped++;
+                }
+            }
         }
 #else
         ret = jitMgr->m_jit->compileMethod( comp,

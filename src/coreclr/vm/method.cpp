@@ -3267,6 +3267,9 @@ static int Switch2RedirectLocked(MethodDesc *sourceMethod, MethodDesc *targetMet
         {
             // The caller prepares the source method first, so its compiled code exists.
             PCODE originalCode = sourceMethod->GetNativeCode();
+            // Callers compiled later (tier-1 recompiles in particular) must call the method,
+            // not inline its original IL past the redirect.
+            sourceMethod->SetNotInline(TRUE);
             switch2_redirect_original_code[i] = originalCode;
             switch2_redirect_startup_gate[i] = false;
             VolatileStore(&switch2_redirect_target_code[i], targetCode);
